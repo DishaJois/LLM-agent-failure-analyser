@@ -82,7 +82,7 @@ stable (no prices, officeholders or versions). Includes adversarial items: an
 increase-then-decrease percentage that tempts "240", 18-19 digit products, letter counting.
 `tasks.json` is frozen between v1 and v2.
 
-## v2 changes (`VERSIONS['v2']` in agent.py)
+## v2 and v3 changes (`VERSIONS` in agent.py)
 
 | Failure | Fix |
 | --- | --- |
@@ -102,60 +102,82 @@ After reading every v1 failure trace, v2 also got fixes aimed at what actually f
 | `^` used for powers (t015) | Validator error: use `**` |
 | Facts guessed or estimated instead of searched (t048 averaged 1904 and 1950; t050 said 2016) | Prompt rule: always search specific facts, never estimate them |
 
+**v3** changes one thing relative to v1: it keeps v1's short prompt and tool descriptions,
+and adds only the guards (they act only when something has gone wrong):
+
+- the v2 argument validator;
+- text tool-call recovery anywhere in the reply, JSON or python-style (v2 only caught
+  replies that *start* with `{`, and keeps that behavior so its results stay reproducible);
+- one nudge when the reply says it will call a tool but does not.
+
 ## Results
 
 Single run per version, local `llama3.2:3b` (Q4_K_M) on CPU, temperature 0, seed 42,
-same 60 tasks and same search cache. From `python summarize.py v1 v2`:
+same 60 tasks and same search cache. From `python summarize.py v1 v2 v3`:
 
-| Metric | v1 | v2 |
-| --- | --- | --- |
-| Success rate | **76.7%** (46/60) | **73.3%** (44/60) |
-| bad_args failures | 3 | 2 |
-| wrong_tool failures | 3 | 8 |
-| reasoning_error failures | 8 | 6 |
-| no_tool failures | 0 | 0 |
-| step_limit failures | 0 | 0 |
-| Tool calls that raised an error | 14 / 57 | 9 / 60 |
-| Avg tokens per task | 568 | 1580 |
-| Avg latency (s) | 25.8 | 31.8 |
+| Metric | v1 (baseline) | v2 (long prompt + guards) | v3 (v1 prompt + guards) |
+| --- | --- | --- | --- |
+| Success rate | 76.7% (46/60) | 73.3% (44/60) | **80.0% (48/60)** |
+| bad_args failures | 3 | 8 | 2 |
+| wrong_tool failures | 3 | 3 | 5 |
+| reasoning_error failures | 8 | 5 | 5 |
+| no_tool failures | 0 | 0 | 0 |
+| step_limit failures | 0 | 0 | 0 |
+| Tool calls that raised an error | 14 / 57 | 9 / 60 | 17 / 60 (incl. guard rejections) |
+| Avg tokens per task | 568 | 1580 | 598 |
+| Avg latency (s) | 25.8 | 31.8 | 19.5 |
 
-Success by category (v1 → v2): factual_search 15 → 15, no_tool_needed 10 → 9,
-math 11 → 11, python 6 → 5, multi_step 4 → 4.
+| Category | v1 | v2 | v3 |
+| --- | --- | --- | --- |
+| factual_search (15) | 15 | 15 | 15 |
+| math (15) | 11 | 11 | 12 |
+| python (10) | 6 | 5 | 6 |
+| multi_step (10) | 4 | 4 | 5 |
+| no_tool_needed (10) | 10 | 9 | 10 |
 
-Failure labels come from a 3B judge that has **not been validated yet** (see below); the
-success rate does not depend on the judge.
+Failure labels come from a 3B judge that has **not been validated yet** (see below). The
+success rates do not depend on the judge. Tool calls written as text are labeled
+`bad_args` by a rule, for every version.
 
 ### Findings
 
-1. **v2 did not improve the success rate.** It fixed 7 tasks (t001, t004, t015, t018,
-   t020, t045, t048) and broke 9 (t007, t011, t014, t016, t021, t024, t041, t042, t052).
-   With 7 vs 9 discordant tasks the difference is not significant (exact McNemar p = 0.80).
-2. **The targeted fixes worked on their targets.** Both percent errors, the `^` error and
-   the averaged-year guess were fixed, and tool errors fell from 14 to 9.
-3. **The longer prompt likely caused the regressions.** v2 sends about 3x the tokens, and
-   most new failures are the 3B model losing the tool-call format rather than reasoning
-   badly: JSON tool calls written after prose (t014, t041, t042, t049), Python-style
-   `run_python(code=...)` text (t019, t052), announcing a tool call and then stopping
-   (t047, t050), an invented argument (`round` on the calculator, t011), and chat-template
-   text leaking into the answer (t007). The text-call recovery only catches replies that
-   *start* with `{`, so most of these slipped past it.
-4. **One rule backfired.** t021 summed the digits of the right answer, which matches the v2
-   prompt's mention of "digit sums" (likely, not proven).
-5. **The checker needed one fix.** v1 originally counted "Spiders have eight legs" as a
-   failure; number words up to twenty are now accepted (applies to both versions).
+1. **v2 did not help.** It fixed 7 tasks and broke 9 (exact McNemar p = 0.80). Its
+   targeted fixes worked (both percent errors, the `^` error, the averaged-year guess),
+   but its prompt is about 3x longer, and the 3B model then often lost the tool-call
+   format. Its top failure is `bad_args` (8): JSON calls written after prose,
+   `run_python(code=...)` as text, and an invented `round` argument.
+2. **v3 isolates the guards, and they help without hurting.** v3 keeps v1's prompt and
+   tool descriptions and adds only guards that act on errors: argument validation, text
+   tool-call recovery anywhere in the reply, and one nudge when the model says it will
+   call a tool and does not. Guards fired on 8 tasks. On the other 52, no task changed
+   outcome (43 gave the identical answer). v3 fixed 2 tasks (t004 percent conversion,
+   t047 recovered text call) and broke none. Two fixes is too few to be significant
+   (p = 0.50), but the result points one way: the guards fixed v1 errors without
+   causing new ones.
+3. **The prompt, not the guards, caused v2's regressions.** v2 and v3 share the guards; the
+   difference is the prompt. v3 also costs the same tokens as v1 and runs faster.
+4. **The next bottleneck is recovering after an error.** In 6 of the 8 guarded tasks the
+   error message was right, but the model then stopped using tools and answered from its
+   head. t001 wrote "0.175 x 2840" correctly and then claimed 493.5; t015 fixed `^` in
+   prose and guessed 10,944.92; t019 and t049 gave up after a malformed-JSON notice.
+5. **Two bugs were found and fixed along the way.** The checker counted "Spiders have eight
+   legs" as wrong (number words are now accepted; affects all versions). The v2/v3
+   validator rejected `==` as an assignment; it fired once (v3 t021, which still
+   succeeded) and is fixed after the runs, so re-running v3 may differ on that task.
 
-Next step (not done yet): test the fixes separately, as the guide advises (change one
-thing at a time). The validator and text-call recovery only act on errors and look safe,
-so the prompt is the likely cause of the regressions.
+Possible v4 (not built): make guard errors include a corrected call to retry (e.g.
+`calculator("0.175 * 2840")`), so the model retries the tool instead of computing in
+its head.
 
 Repeat runs (`--repeat 3`) are not done yet. At temperature 0 with a fixed seed, repeats
-mostly measure stability rather than sampling spread.
+mostly measure stability. 9 of v3's 52 unguarded tasks gave slightly different text from
+v1 with the same verdict, so Ollama is not fully deterministic even at temperature 0.
 
 ```bash
 python runner.py v1 --repeat 3
-python runner.py v2 --repeat 3
-for v in v1_r1 v1_r2 v1_r3 v2_r1 v2_r2 v2_r3; do python classify.py $v; done
-python summarize.py v1 v2
+python runner.py v3 --repeat 3
+for v in v1_r1 v1_r2 v1_r3 v3_r1 v3_r2 v3_r3; do python classify.py $v; done
+python summarize.py v1 v3
 ```
 
 ## Judge validation

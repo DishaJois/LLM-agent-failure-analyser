@@ -197,3 +197,10 @@ def test_v3_runs_mid_reply_call_and_nudges_once():
 def test_v3_uses_v1_prompt():
     assert agent.VERSIONS["v3"]["system"] == agent.VERSIONS["v1"]["system"]
     assert agent.VERSIONS["v3"]["schemas"] is agent.VERSIONS["v1"]["schemas"]
+
+
+def test_validator_assignment_check_ignores_comparisons():
+    # v3 t021: 'i % 3 == 0' was wrongly rejected as an assignment
+    assert agent.validate_args("calculator", {"expression": "x = 2 + 2"}) is not None
+    for ok in ("i % 3 == 0", "2 <= 3", "2 >= 3", "2 != 3"):
+        assert agent.validate_args("calculator", {"expression": ok}) is None

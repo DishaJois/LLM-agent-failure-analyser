@@ -45,6 +45,7 @@ VERSIONS: dict[str, dict[str, Any]] = {
            "recover_text_calls": "anywhere", "nudge_unfinished": True},
 }
 
+ASSIGN_RE = re.compile(r"(?<![=!<>])=(?!=)")
 NUM_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?")
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 
@@ -70,7 +71,7 @@ def validate_args(name: str, args: dict[str, Any], question: str = "") -> str | 
             return "Use ** for powers, not ^. Example: 1.05 ** 24"
         if "," in expr:
             return "Remove thousands separators/commas; write 1234567 not 1,234,567."
-        if "=" in expr:
+        if ASSIGN_RE.search(expr):  # a single '=' (not ==, <=, >=, !=)
             return "Give only the expression, without '=' or variable assignments."
         p = unconverted_percent(expr, question)
         if p:
