@@ -194,8 +194,49 @@ has 27 cases (11 from v1, 8 from v2, 8 from v3). Before any human labels, the ju
 mix is already skewed: 17 `reasoning_error`, 8 `wrong_tool`, 2 `bad_args`, and never
 `ignored_output` or `other`.
 
-Agreement: – · Cohen's kappa: – (pending human labels). If agreement is below ~70%, add
-one example per label to `JUDGE_PROMPT` or use a stronger judge model, then re-run.
+### Agreement with reference labels from Claude (an LLM, not a human)
+
+The 27 cases were labeled by Claude (Opus 5.5) from the traces in
+`results/judge_check_traces.md`, with a one-line reason per case, in
+`results/judge_check_claude.csv`. These are **not human labels**: they measure agreement
+between the 3B judge and a much stronger model. Claude was also not fully blind, having
+seen some judge labels earlier while building the project. Labeling rule: the first thing
+that went wrong. Right approach but a wrongly encoded expression or code = `bad_args`;
+wrong approach or formula = `reasoning_error`; a needed search skipped and the fact
+guessed = `wrong_tool`; stopped without an answer = `other`.
+
+```bash
+python judge_check.py score --annotator claude
+```
+
+| Metric | Value |
+| --- | --- |
+| Cases | 27 |
+| Agreement | **44.4%** |
+| Cohen's kappa | **0.215** |
+
+| Claude \ judge | bad_args | reasoning_error | wrong_tool |
+| --- | --- | --- | --- |
+| bad_args (10) | 2 | 6 | 2 |
+| reasoning_error (9) | 0 | 8 | 1 |
+| wrong_tool (5) | 0 | 3 | 2 |
+| other (2) | 0 | 0 | 2 |
+| ignored_output (1) | 0 | 0 | 1 |
+
+Well below the ~70% bar, so the judge's failure labels should not be trusted yet:
+
+- **The judge files bad tool inputs under reasoning.** 6 of 10 `bad_args` cases
+  (unconverted percent, `^`, missing `print`, buggy code) were called `reasoning_error`.
+  That hides the failure type the v2/v3 guards were built for.
+- **It never uses `ignored_output` or `other`,** and calls "stopped without answering"
+  `wrong_tool`.
+- **When it says `reasoning_error`, it is usually right** (8 of 9 agree), but it says it
+  far too often (17 of 27).
+
+Human labels are still to do: fill `human_label` in `results/judge_check.csv` and run
+`python judge_check.py score`. Next fix per the guide: add one worked example per label
+to `JUDGE_PROMPT` (especially `bad_args` vs `reasoning_error`) or use a stronger judge,
+then re-score.
 
 ## Limitations
 

@@ -1,7 +1,7 @@
 """Validate the LLM judge against human labels (guide section 9.1).
 
   python judge_check.py export v1 v2 v3 [--n 30]  -> results/judge_check.csv + judge_check_traces.md
-  python judge_check.py score                     -> agreement + Cohen's kappa
+  python judge_check.py score [--annotator claude] -> agreement + Cohen's kappa
 
 Only failures the JUDGE labeled are exported (rule labels are exact and not in question).
 Identical traces of the same task from different versions are kept once.
@@ -21,6 +21,8 @@ from config import RESULTS_DIR
 SHEET = os.path.join(RESULTS_DIR, "judge_check.csv")
 KEY = os.path.join(RESULTS_DIR, "judge_check_key.csv")
 TRACES = os.path.join(RESULTS_DIR, "judge_check_traces.md")
+# reference labels written by Claude (an LLM, not a human): kept apart from the human sheet
+CLAUDE = os.path.join(RESULTS_DIR, "judge_check_claude.csv")
 # evidence prefixes written by rules or errors, not by the judge
 NOT_JUDGE = ("tool call written", "judge error", "judge returned", "API error")
 
@@ -95,23 +97,37 @@ def export(names: list[str], n: int, seed: int = 0, force: bool = False) -> None
     print("Allowed labels:", ", ".join(JUDGE_LABELS))
 
 
-def score() -> None:
-    df = pd.read_csv(SHEET, encoding="utf-8-sig", dtype={"human_label": "string"}).merge(
-        pd.read_csv(KEY)[["run_id", "judge_label"]], on="run_id")
+def reference_labels(annotator: str) -> pd.DataFrame:
+    """run_id + ref_label from the human sheet, or from Claude's separate label file."""
+    if annotator == "human":
+        df = pd.read_csv(SHEET, encoding="utf-8-sig", dtype={"human_label": "string"})
+        col = "human_label"
+    else:
+        df = pd.read_csv(CLAUDE, encoding="utf-8-sig", dtype={"claude_label": "string"})
+        col = "claude_label"
     # fillna first: pandas 3 keeps empty cells as missing even after astype(str)
-    df["human_label"] = df.human_label.fillna("").astype(str).str.strip().str.lower()
-    df = df[df.human_label != ""]
-    bad = sorted(set(df.human_label) - set(JUDGE_LABELS))
+    ref = df[col].fillna("").astype(str).str.strip().str.lower()
+    return pd.DataFrame({"run_id": df.run_id, "case": df.case, "ref_label": ref})
+
+
+def score(annotator: str = "human") -> None:
+    df = reference_labels(annotator).merge(pd.read_csv(KEY)[["run_id", "judge_label"]],
+                                           on="run_id")
+    df = df[df.ref_label != ""]
+    bad = sorted(set(df.ref_label) - set(JUDGE_LABELS))
     if bad:
-        raise SystemExit(f"Unknown human labels {bad}. Allowed: {', '.join(JUDGE_LABELS)}")
+        raise SystemExit(f"Unknown {annotator} labels {bad}. Allowed: {', '.join(JUDGE_LABELS)}")
     if df.empty:
-        print("No human labels filled in yet.")
+        print(f"No {annotator} labels filled in yet.")
         return
-    print(f"n = {len(df)}")
-    print("Agreement:", round((df.human_label == df.judge_label).mean(), 3))
-    print("Cohen kappa:", round(cohen_kappa_score(df.human_label, df.judge_label), 3))
-    print(pd.crosstab(df.human_label, df.judge_label,
-                      rownames=["human"], colnames=["judge"]))
+    print(f"Reference annotator: {annotator}   n = {len(df)}")
+    print("Agreement:", round((df.ref_label == df.judge_label).mean(), 3))
+    print("Cohen kappa:", round(cohen_kappa_score(df.ref_label, df.judge_label), 3))
+    print(pd.crosstab(df.ref_label, df.judge_label, rownames=[annotator], colnames=["judge"]))
+    off = df[df.ref_label != df.judge_label].sort_values("case")
+    print("Disagreements (case: reference vs judge):",
+          ", ".join(f"{c}: {r} vs {j}" for c, r, j in zip(off.case, off.ref_label,
+                                                          off.judge_label)))
 
 
 if __name__ == "__main__":
@@ -121,6 +137,8 @@ if __name__ == "__main__":
     e.add_argument("names", nargs="+", help="labeled_<name>.jsonl files to pool, e.g. v1 v2 v3")
     e.add_argument("--n", type=int, default=30)
     e.add_argument("--force", action="store_true", help="overwrite a sheet with labels")
-    sub.add_parser("score")
+    s = sub.add_parser("score")
+    s.add_argument("--annotator", choices=["human", "claude"], default="human",
+                   help="whose labels to compare the judge against")
     a = p.parse_args()
-    export(a.names, a.n, force=a.force) if a.cmd == "export" else score()
+    export(a.names, a.n, force=a.force) if a.cmd == "export" else score(a.annotator)
