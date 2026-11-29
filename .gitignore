@@ -3,3 +3,4 @@
 __pycache__/
 .pytest_cache/
 results/cache_search.json
+results/*.log

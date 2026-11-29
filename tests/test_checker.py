@@ -36,6 +36,13 @@ def test_final_answer_region():
     assert is_correct(NUM, "Maybe 500.\nFINAL ANSWER: 497")
 
 
+def test_number_words():
+    assert is_correct({"match": "numeric", "expected": "8"}, "Spiders have eight legs.")
+    assert is_correct({"match": "numeric", "expected": "7"}, "There are Seven days in a week")
+    assert not is_correct({"match": "numeric", "expected": "8"}, "Spiders have six legs.")
+    assert not is_correct({"match": "numeric", "expected": "1"}, "someone")  # whole words only
+
+
 def test_contains():
     assert is_correct(CONT, "The first author is Ashish VASWANI.")
     assert not is_correct(CONT, "Noam Shazeer")

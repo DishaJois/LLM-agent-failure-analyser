@@ -5,6 +5,15 @@ from typing import Any
 
 NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
 FINAL_RE = re.compile(r"FINAL ANSWER:\s*(.+)", re.IGNORECASE | re.DOTALL)
+NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+                "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+                "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
+WORD_RE = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b", re.IGNORECASE)
+
+
+def words_to_digits(text: str) -> str:
+    """'Spiders have eight legs' -> 'Spiders have 8 legs' (small numbers only)."""
+    return WORD_RE.sub(lambda m: str(NUMBER_WORDS.index(m.group(1).lower())), text)
 
 
 def answer_region(answer: str) -> str:
@@ -15,7 +24,7 @@ def answer_region(answer: str) -> str:
 
 def numbers_in(text: str) -> list[Decimal]:
     out = []
-    for n in NUM_RE.findall(text.replace(",", "")):
+    for n in NUM_RE.findall(words_to_digits(text).replace(",", "")):
         try:
             out.append(Decimal(n))
         except InvalidOperation:
