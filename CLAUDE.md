@@ -1,11 +1,11 @@
 # Project: agent-failure-analyzer
-Goal: a tool-using agent (Gemini API via google-genai) plus a pipeline that logs runs,
+Goal: a tool-using agent (local Ollama model) plus a pipeline that logs runs,
 classifies failures, and shows them in a Streamlit dashboard.
 
 ## Rules
 - Python 3.11+, type hints, small functions.
 - Models and limits live in config.py only. Never hardcode model names elsewhere.
-- API key comes from .env via python-dotenv. Never print or commit it.
+- Runs locally on Ollama; optional overrides come from .env via python-dotenv. Never commit .env.
 - Every run is logged as one JSON line in results/runs_<version>.jsonl.
 - Web search results are cached to results/cache_search.json so runs are reproducible.
 - Write pytest tests for tools. Run tests after every change.

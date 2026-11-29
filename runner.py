@@ -10,7 +10,7 @@ import random
 import time
 from typing import Any, Callable
 
-from google.genai import errors
+import ollama
 
 from agent import VERSIONS, run_agent
 from config import RESULTS_DIR, TASKS_FILE
@@ -24,11 +24,11 @@ def load_tasks(path: str = TASKS_FILE) -> list[dict[str, Any]]:
 
 def with_backoff(fn: Callable[[], dict[str, Any]], retries: int = 5,
                  base_s: float = 2.0) -> dict[str, Any]:
-    """Retry on rate limits (429) and server errors (5xx); other errors raise at once."""
+    """Retry transient server errors; other errors raise at once."""
     for attempt in range(retries + 1):
         try:
             return fn()
-        except errors.APIError as e:
+        except (ollama.ResponseError, ConnectionError, TimeoutError) as e:
             if attempt == retries or not is_retryable(e):
                 raise
             wait = base_s * 2 ** attempt + random.uniform(0, 1)
@@ -51,9 +51,11 @@ def run_all(version: str, tasks: list[dict[str, Any]], out_path: str) -> None:
         for n, t in enumerate(tasks, 1):
             try:
                 run = with_backoff(lambda: run_agent(t, version))
-            except errors.APIError as e:
-                if e.code in (401, 403):  # bad key: every task would fail the same way
-                    raise SystemExit(f"API key rejected ({e.code} {e.status}): {e.message}")
+            except ConnectionError as e:  # server down: every task would fail the same way
+                raise SystemExit(f"Cannot reach Ollama ({e}). Is it running? Try: ollama serve")
+            except ollama.ResponseError as e:
+                if e.status_code == 404:
+                    raise SystemExit(f"Model not found: {e.error}. Try: ollama pull <model>")
                 run = error_record(t, version, e)
             f.write(json.dumps(run, ensure_ascii=False, default=str) + "\n")
             f.flush()

@@ -10,12 +10,11 @@ import re
 import sys
 from typing import Any
 
-from google import genai
-from google.genai import errors, types
+import ollama
 
 from checker import is_correct
-from config import JUDGE_MAX_TOKENS, JUDGE_MODEL, RESULTS_DIR, TASKS_FILE
-from llm import finish_reason, get_client, response_text
+from config import JUDGE_MAX_TOKENS, JUDGE_MODEL, NUM_CTX, RESULTS_DIR, SEED, TASKS_FILE
+from llm import get_client
 
 JUDGE_LABELS = ["wrong_tool", "bad_args", "ignored_output", "reasoning_error", "other"]
 ALL_LABELS = ["success", "step_limit", "no_tool"] + JUDGE_LABELS
@@ -53,7 +52,7 @@ def parse_judge(text: str) -> tuple[str, str]:
 
 
 def judge(task: dict[str, Any], run: dict[str, Any],
-          client: genai.Client | None = None) -> tuple[str, str]:
+          client: ollama.Client | None = None) -> tuple[str, str]:
     msg = "\n".join([
         "Task: " + task["question"],
         "Expected answer: " + str(task["expected"]),
@@ -62,22 +61,24 @@ def judge(task: dict[str, Any], run: dict[str, Any],
         "Trace: " + json.dumps(run["steps"], ensure_ascii=False, default=str)[:8000],
     ])
     try:
-        r = (client or get_client()).models.generate_content(
-            model=JUDGE_MODEL, contents=msg,
-            config=types.GenerateContentConfig(
-                system_instruction=JUDGE_PROMPT, max_output_tokens=JUDGE_MAX_TOKENS,
-                response_mime_type="application/json", response_json_schema=JUDGE_SCHEMA),
+        r = (client or get_client()).chat(
+            model=JUDGE_MODEL,
+            messages=[{"role": "system", "content": JUDGE_PROMPT},
+                      {"role": "user", "content": msg}],
+            format=JUDGE_SCHEMA,  # constrained decoding: output must match the schema
+            options={"num_predict": JUDGE_MAX_TOKENS, "num_ctx": NUM_CTX,
+                     "temperature": 0, "seed": SEED},
         )
-    except errors.APIError as e:
-        return "other", f"judge API error: {e.code} {e.status}"
-    text = response_text(r)
+    except (ollama.ResponseError, ConnectionError) as e:
+        return "other", f"judge error: {type(e).__name__}: {str(e)[:100]}"
+    text = (r.message.content or "").strip()
     if not text:
-        return "other", f"judge returned no text ({finish_reason(r)})"
+        return "other", f"judge returned no text ({r.done_reason})"
     return parse_judge(text)
 
 
 def label_run(task: dict[str, Any], run: dict[str, Any],
-              client: genai.Client | None = None) -> tuple[str, str]:
+              client: ollama.Client | None = None) -> tuple[str, str]:
     tool_steps = [s for s in run["steps"] if s.get("type") == "tool"]
     if run["status"] == "api_error":
         return "other", "API error: " + run["steps"][0].get("text", "")[:200]

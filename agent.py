@@ -1,17 +1,17 @@
-"""Tool-using agent loop on the Gemini API (google-genai), with manual function calling.
+"""Tool-using agent loop on a local Ollama model, with manual tool calling.
 
 run_agent(task, version) runs one task and returns a run record (see README).
 """
+import json
 import re
 import time
 import uuid
 from typing import Any
 
-from google import genai
-from google.genai import types
+import ollama
 
-from config import AGENT_MODEL, MAX_STEPS, MAX_TOKENS
-from llm import finish_reason, get_client, response_text, to_declarations, total_tokens
+from config import AGENT_MODEL, MAX_STEPS, MAX_TOKENS, NUM_CTX, SEED, TEMPERATURE
+from llm import get_client, to_ollama_tools, total_tokens
 from tools import TOOL_SCHEMAS, TOOL_SCHEMAS_V2, TOOLS
 
 V1_SYSTEM = "You are a helpful assistant. Use tools when helpful."
@@ -65,62 +65,59 @@ def call_tool(name: str, args: dict[str, Any], validate: bool) -> tuple[str, boo
         return f"{type(e).__name__}: {e}", True
 
 
-def make_config(cfg: dict[str, Any]) -> types.GenerateContentConfig:
-    return types.GenerateContentConfig(
-        system_instruction=cfg["system"],
-        tools=[types.Tool(function_declarations=to_declarations(cfg["schemas"]))],
-        # We run the tools ourselves so every call can be logged and checked.
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-        max_output_tokens=MAX_TOKENS,
-    )
+OPTIONS: dict[str, Any] = {"num_predict": MAX_TOKENS, "num_ctx": NUM_CTX,
+                           "temperature": TEMPERATURE, "seed": SEED}
 
 
-def tool_result_part(fc: types.FunctionCall, out: str, err: bool) -> types.Part:
-    payload = {"error": out} if err else {"output": out}
-    return types.Part(function_response=types.FunctionResponse(
-        id=fc.id, name=fc.name, response=payload))
+def parse_args(raw: Any) -> dict[str, Any]:
+    """Small models sometimes send arguments as a JSON string; normalize to a dict."""
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str):
+        try:
+            val = json.loads(raw)
+            return val if isinstance(val, dict) else {"_raw": raw}
+        except json.JSONDecodeError:
+            return {"_raw": raw}
+    return {}
 
 
 def run_agent(task: dict[str, Any], version: str = "v1",
-              client: genai.Client | None = None) -> dict[str, Any]:
+              client: ollama.Client | None = None) -> dict[str, Any]:
     cfg = VERSIONS[version]
     client = client or get_client()
-    gen_config = make_config(cfg)
-    contents: list[types.Content] = [
-        types.Content(role="user", parts=[types.Part.from_text(text=task["question"])])]
+    tools = to_ollama_tools(cfg["schemas"])
+    messages: list[Any] = [{"role": "system", "content": cfg["system"]},
+                           {"role": "user", "content": task["question"]}]
     steps: list[dict[str, Any]] = []
     tokens, start = 0, time.time()
-    final, status, model_version = "", "step_limit", None
+    final, status = "", "step_limit"
 
     for i in range(MAX_STEPS):
-        resp = client.models.generate_content(
-            model=AGENT_MODEL, contents=contents, config=gen_config)
+        resp = client.chat(model=AGENT_MODEL, messages=messages, tools=tools,
+                           options=OPTIONS)
         tokens += total_tokens(resp)
-        model_version = resp.model_version or model_version
-        calls = resp.function_calls or []
+        msg = resp.message
+        calls = msg.tool_calls or []
         if not calls:
-            final, status = response_text(resp), "finished"
+            final, status = (msg.content or "").strip(), "finished"
             steps.append({"step": i, "type": "final", "text": final,
-                          "stop_reason": finish_reason(resp)})
+                          "stop_reason": resp.done_reason})
             break
 
-        # Append the model turn unchanged: it carries thought signatures the
-        # next request needs.
-        contents.append(resp.candidates[0].content)
-        thought = response_text(resp)
-        if thought:
-            steps.append({"step": i, "type": "thought", "text": thought})
-        parts = []
-        for fc in calls:
-            args = dict(fc.args or {})
-            out, err = call_tool(fc.name or "", args, cfg["validate_args"])
-            steps.append({"step": i, "type": "tool", "tool": fc.name, "args": args,
+        messages.append(msg)  # the assistant turn with its tool calls, unchanged
+        if (msg.content or "").strip():
+            steps.append({"step": i, "type": "thought", "text": msg.content.strip()})
+        for tc in calls:
+            name = tc.function.name
+            args = parse_args(tc.function.arguments)
+            out, err = call_tool(name, args, cfg["validate_args"])
+            steps.append({"step": i, "type": "tool", "tool": name, "args": args,
                           "output": out[:1500], "error": err})
-            parts.append(tool_result_part(fc, out, err))
-        # All results of one turn go back together in a single user turn.
-        contents.append(types.Content(role="user", parts=parts))
+            # Ollama has no is_error flag, so failures are marked in the text.
+            messages.append({"role": "tool", "tool_name": name,
+                             "content": ("ERROR: " + out) if err else out})
 
     return {"run_id": str(uuid.uuid4()), "task_id": task["id"], "version": version,
             "status": status, "final_answer": final, "steps": steps, "tokens": tokens,
-            "latency_s": round(time.time() - start, 2), "model": AGENT_MODEL,
-            "model_version": model_version}
+            "latency_s": round(time.time() - start, 2), "model": AGENT_MODEL}

@@ -11,7 +11,7 @@ fixed in a v2 agent and the improvement is measured on the same frozen task set.
 ```
 tasks.json (60 tasks, answers computed by scripts/build_tasks.py)
    |
-runner.py  -->  agent.py (Gemini + 3 tools, VERSIONS v1 / v2)  -->  results/runs_<v>.jsonl
+runner.py  -->  agent.py (Ollama model + 3 tools, VERSIONS v1 / v2)  -->  results/runs_<v>.jsonl
                                                                         |
                                                   classify.py (rules first, then LLM judge)
                                                                         |
@@ -26,8 +26,8 @@ runner.py  -->  agent.py (Gemini + 3 tools, VERSIONS v1 / v2)  -->  results/runs
 | --- | --- |
 | `config.py` | Models, effort, step/token limits (the only place model names live) |
 | `tools.py` | `calculator` (AST evaluator, no `eval`), `web_search` (ddgs, cached), `run_python` (subprocess, 10 s timeout, temp dir); v1 and v2 tool schemas |
-| `llm.py` | Small google-genai helpers: client, tool-schema conversion, text/token extraction, retryable errors |
-| `agent.py` | Manual Gemini function-calling loop (automatic calling disabled so every step is logged), tool errors returned to the model as `{"error": ...}` responses; `VERSIONS` dict |
+| `llm.py` | Small Ollama helpers: client, tool-schema conversion, token counts, retryable errors |
+| `agent.py` | Manual Ollama tool-calling loop (every step logged), tool errors returned to the model as `ERROR: ...` tool messages; `VERSIONS` dict |
 | `checker.py` | Numeric (tolerance 0.01 or relative 1e-9; exact for big integers) and contains matching |
 | `runner.py` | Runs all tasks, retry with backoff, `--limit`, `--ids`, `--repeat` |
 | `classify.py` | Rules (`step_limit`, `success`, `no_tool`) then judge for the rest |
@@ -41,20 +41,23 @@ runner.py  -->  agent.py (Gemini + 3 tools, VERSIONS v1 / v2)  -->  results/runs
 python -m venv .venv
 .venv\Scripts\activate            # Windows  (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env            # then put your GEMINI_API_KEY in .env
-pytest                            # offline: no API calls
+ollama pull llama3.2:3b           # once; Ollama must be running (ollama serve)
+pytest                            # offline: no model calls
 
-python runner.py v1 --limit 5     # cheap smoke test
+python runner.py v1 --limit 5     # quick smoke test
 python runner.py v1               # full run (60 tasks)
 python classify.py v1
 streamlit run dashboard.py
 ```
 
-Get a key at Google AI Studio (aistudio.google.com/apikey) and set a budget or check the
-free-tier rate limits before running. Defaults: agent `gemini-flash-lite-latest` (a small
-model fails more, which gives more to analyze), judge `gemini-pro-latest`. The `-latest`
-aliases move over time, so every run records the exact `model_version` served; pin fixed
-names with `AGENT_MODEL` / `JUDGE_MODEL` in `.env` before your final v1/v2 runs.
+Everything runs locally on [Ollama](https://ollama.com): free, no API key, nothing leaves
+your machine (except the agent's own web searches). Defaults: agent and judge are both
+`llama3.2:3b`. A small agent is deliberate: it fails more, which gives more to analyze.
+The judge should ideally be stronger than the agent; if your machine can run it, set
+`JUDGE_MODEL=qwen2.5:7b` (after `ollama pull qwen2.5:7b`) in `.env`. Either way, the
+judge-validation step below tells you how far to trust it. Runs use temperature 0 and a
+fixed seed so repeats are close to deterministic; repeats still matter if you change that.
+On a laptop CPU expect tens of seconds per task, so a full 60-task run takes a while.
 
 ## Failure taxonomy
 

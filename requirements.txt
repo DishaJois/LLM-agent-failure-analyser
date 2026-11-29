@@ -1,4 +1,4 @@
-google-genai
+ollama
 ddgs
 streamlit
 pandas

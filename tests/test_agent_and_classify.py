@@ -1,6 +1,6 @@
 import agent
 import classify
-from tests.fakes import FakeClient, response, text, tool_use
+from tests.fakes import FakeClient, call, response
 
 TASK = {"id": "t001", "category": "math", "question": "What is 17.5% of 2840?",
         "expected": "497", "match": "numeric", "expected_tool": "calculator"}
@@ -8,8 +8,8 @@ TASK = {"id": "t001", "category": "math", "question": "What is 17.5% of 2840?",
 
 def test_agent_tool_then_answer():
     c = FakeClient([
-        response([text("Let me compute."), tool_use("calculator", {"expression": "0.175*2840"})]),
-        response([text("The answer is 497.")]),
+        response("Let me compute.", [call("calculator", {"expression": "0.175*2840"})]),
+        response("The answer is 497."),
     ])
     run = agent.run_agent(TASK, "v1", client=c)
     assert run["status"] == "finished"
@@ -17,51 +17,52 @@ def test_agent_tool_then_answer():
     tool_steps = [s for s in run["steps"] if s["type"] == "tool"]
     assert tool_steps[0]["output"] == "497.0" and tool_steps[0]["error"] is False
     assert run["tokens"] == 30
-    assert run["model_version"] == "fake-model-001"
-    # turn 2 sees: user question, model turn (with the call), user turn with the result
-    second = c.calls[1]["contents"]
-    assert [x.role for x in second] == ["user", "model", "user"]
-    fr = second[-1].parts[0].function_response
-    assert fr.name == "calculator" and fr.id == "call_1" and fr.response == {"output": "497.0"}
+    second = c.calls[1]["messages"]
+    roles = [m["role"] if isinstance(m, dict) else m.role for m in second]
+    assert roles == ["system", "user", "assistant", "tool"]
+    assert second[-1] == {"role": "tool", "tool_name": "calculator", "content": "497.0"}
+    assert c.calls[0]["tools"][0]["function"]["name"] == "calculator"
+    assert c.calls[0]["options"]["temperature"] == 0
 
 
-def test_agent_parallel_calls_returned_in_one_turn():
+def test_agent_parallel_calls_each_get_a_result():
     c = FakeClient([
-        response([tool_use("calculator", {"expression": "1+1"}, "a"),
-                  tool_use("calculator", {"expression": "2+2"}, "b")]),
-        response([text("done")]),
+        response("", [call("calculator", {"expression": "1+1"}),
+                      call("calculator", {"expression": "2+2"})]),
+        response("done"),
     ])
     agent.run_agent(TASK, "v1", client=c)
-    last = c.calls[1]["contents"][-1]
-    assert [p.function_response.id for p in last.parts] == ["a", "b"]
+    results = [m for m in c.calls[1]["messages"] if isinstance(m, dict) and m["role"] == "tool"]
+    assert [r["content"] for r in results] == ["2", "4"]
 
 
 def test_agent_tool_error_does_not_crash():
     c = FakeClient([
-        response([tool_use("calculator", {"expression": "1/0"})]),
-        response([tool_use("nonexistent", {})]),
-        response([text("I could not compute it.")]),
+        response("", [call("calculator", {"expression": "1/0"})]),
+        response("", [call("nonexistent", {})]),
+        response("", [call("calculator", {"wrong_key": "1"})]),
+        response("I could not compute it."),
     ])
     run = agent.run_agent(TASK, "v1", client=c)
     errs = [s for s in run["steps"] if s["type"] == "tool"]
-    assert all(s["error"] for s in errs)
+    assert len(errs) == 3 and all(s["error"] for s in errs)
     assert "ZeroDivisionError" in errs[0]["output"]
-    assert "error" in c.calls[1]["contents"][-1].parts[0].function_response.response
+    assert "TypeError" in errs[2]["output"]  # wrong argument name -> bad_args material
+    assert c.calls[1]["messages"][-1]["content"].startswith("ERROR: ")
+
+
+def test_parse_args_string_json():
+    assert agent.parse_args('{"expression": "1+1"}') == {"expression": "1+1"}
+    assert agent.parse_args("not json") == {"_raw": "not json"}
+    assert agent.parse_args(None) == {}
 
 
 def test_agent_step_limit(monkeypatch):
     monkeypatch.setattr(agent, "MAX_STEPS", 3)
-    c = FakeClient([response([tool_use("calculator", {"expression": "1+1"})])] * 3)
+    c = FakeClient([response("", [call("calculator", {"expression": "1+1"})])] * 3)
     run = agent.run_agent(TASK, "v1", client=c)
     assert run["status"] == "step_limit"
     assert len(c.calls) == 3
-
-
-def test_agent_config_disables_auto_function_calling():
-    cfg = agent.make_config(agent.VERSIONS["v2"])
-    assert cfg.automatic_function_calling.disable is True
-    names = [d.name for d in cfg.tools[0].function_declarations]
-    assert names == ["calculator", "web_search", "run_python"]
 
 
 def test_v2_validation_returns_helpful_error():
@@ -90,16 +91,16 @@ def test_rules():
 
 
 def test_judge_called_for_other_failures():
-    c = FakeClient([response([text('{"label": "bad_args", "evidence": "used 0.15"}')])])
+    c = FakeClient([response('{"label": "bad_args", "evidence": "used 0.15"}')])
     label, ev = classify.label_run(TASK, _run("426", tools=["calculator"]), client=c)
     assert (label, ev) == ("bad_args", "used 0.15")
-    assert c.calls[0]["config"].response_mime_type == "application/json"
+    assert c.calls[0]["format"]["properties"]["label"]["enum"] == classify.JUDGE_LABELS
 
 
 def test_judge_empty_response():
-    c = FakeClient([response([], finish="SAFETY")])
+    c = FakeClient([response("", done_reason="length")])
     label, ev = classify.label_run(TASK, _run("426", tools=["calculator"]), client=c)
-    assert label == "other" and "SAFETY" in ev
+    assert label == "other" and "length" in ev
 
 
 def test_judge_parse_errors():
