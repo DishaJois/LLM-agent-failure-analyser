@@ -183,12 +183,19 @@ python summarize.py v1 v3
 ## Judge validation
 
 ```bash
-python judge_check.py export v1 --n 25   # fill human_label in results/judge_check.csv, blind
+python judge_check.py export v1 v2 v3    # pools judge-labeled failures from all versions
+# read results/judge_check_traces.md, fill human_label in results/judge_check.csv
 python judge_check.py score
 ```
 
-Agreement: – · Cohen's kappa: – (if agreement is below ~70%, add one example per label to
-`JUDGE_PROMPT` and re-run).
+The export takes only failures the **judge** labeled (rule labels are exact), keeps one
+copy of identical traces, and hides the judge's labels until scoring. The current sheet
+has 27 cases (11 from v1, 8 from v2, 8 from v3). Before any human labels, the judge's own
+mix is already skewed: 17 `reasoning_error`, 8 `wrong_tool`, 2 `bad_args`, and never
+`ignored_output` or `other`.
+
+Agreement: – · Cohen's kappa: – (pending human labels). If agreement is below ~70%, add
+one example per label to `JUDGE_PROMPT` or use a stronger judge model, then re-run.
 
 ## Limitations
 
