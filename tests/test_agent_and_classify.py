@@ -156,3 +156,44 @@ def test_classifier_reuses_cached_judge_label():
     label = classify.label_run(TASK, _run("426", tools=["calculator"]),
                                client=FakeClient([]), cached=("bad_args", "cached"))
     assert label == ("bad_args", "cached")
+
+
+# ---------------- v3: wider text-call recovery and the unfinished-intent nudge
+
+MID_JSON = ('Here is the corrected code:\n\n{"name": "run_python", "parameters": '
+            '{"code":"print((17 + 23 + 42 + 58 + 91) / 5)"}}')
+PY_STYLE = "I will call the tool.\n\nrun_python(code=\"print('nevertheless'.count('e'))\")"
+INTENT = "The paper was posted in 2015. To compute that year modulo 7, I will use the run_python tool."
+
+
+def test_text_call_anywhere():
+    assert agent.text_tool_call(MID_JSON) == ("run_python",
+                                              {"code": "print((17 + 23 + 42 + 58 + 91) / 5)"})
+    assert agent.text_tool_call(PY_STYLE) == ("run_python",
+                                              {"code": "print('nevertheless'.count('e'))"})
+    assert agent.text_tool_call('calculator("2+2")') == ("calculator", {"expression": "2+2"})
+    assert agent.text_tool_call("Spiders have eight legs.") is None
+
+
+def test_v2_start_mode_unchanged():
+    assert agent.text_tool_call(MID_JSON, "start") is None
+    assert agent.text_tool_call(VALID_TEXT, "start") == ("run_python", {"code": "print(6*7)"})
+
+
+def test_unfinished_intent():
+    assert agent.unfinished_tool_intent(INTENT) == "run_python"
+    assert agent.unfinished_tool_intent("I used the calculator: 497.") is None
+
+
+def test_v3_runs_mid_reply_call_and_nudges_once():
+    c = FakeClient([response(PY_STYLE), response(INTENT), response(INTENT)])
+    run = agent.run_agent(TASK, "v3", client=c)
+    types_ = [s["type"] for s in run["steps"]]
+    assert types_ == ["tool", "nudge", "final"]  # second identical intent is not nudged again
+    assert run["steps"][0]["output"].strip() == "4"
+    assert "did not call it" in c.calls[2]["messages"][-1]["content"]
+
+
+def test_v3_uses_v1_prompt():
+    assert agent.VERSIONS["v3"]["system"] == agent.VERSIONS["v1"]["system"]
+    assert agent.VERSIONS["v3"]["schemas"] is agent.VERSIONS["v1"]["schemas"]

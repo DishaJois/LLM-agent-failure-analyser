@@ -2,6 +2,7 @@
 
 run_agent(task, version) runs one task and returns a run record (see README).
 """
+import ast
 import json
 import re
 import time
@@ -30,11 +31,18 @@ Rules:
 9. Before answering, check that your answer responds to exactly what was asked (units, rounding, which item).
 10. End with a line of the form: FINAL ANSWER: <answer>"""
 
+# recover_text_calls: False | "start" (reply starts with a JSON call; v2 as it was run)
+#                     | "anywhere" (JSON or python-style call anywhere in the reply)
+# nudge_unfinished: if the reply says it will call a tool but does not, ask once to call it.
 VERSIONS: dict[str, dict[str, Any]] = {
     "v1": {"system": V1_SYSTEM, "schemas": TOOL_SCHEMAS, "validate_args": False,
-           "recover_text_calls": False},
+           "recover_text_calls": False, "nudge_unfinished": False},
     "v2": {"system": V2_SYSTEM, "schemas": TOOL_SCHEMAS_V2, "validate_args": True,
-           "recover_text_calls": True},
+           "recover_text_calls": "start", "nudge_unfinished": False},
+    # v3 = v1's short prompt and tool descriptions + guards that only act on errors.
+    # Isolates the guards from v2's long prompt (change one thing at a time).
+    "v3": {"system": V1_SYSTEM, "schemas": TOOL_SCHEMAS, "validate_args": True,
+           "recover_text_calls": "anywhere", "nudge_unfinished": True},
 }
 
 NUM_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?")
@@ -76,26 +84,86 @@ def validate_args(name: str, args: dict[str, Any], question: str = "") -> str | 
 
 
 TEXT_CALL_NAME_RE = re.compile(r'"name"\s*:\s*"(\w+)"')
+JSON_CALL_RE = re.compile(r'\{\s*"name"\s*:\s*"(\w+)"')
+PY_CALL_RE = re.compile(r"\b(" + "|".join(TOOLS) + r")\s*\(")
+UNFINISHED_RE = re.compile(
+    r"\b(I will|I'll|I am going to|I'm going to|let me|I need to)\b[^.\n]{0,60}?\b("
+    + "|".join(TOOLS) + r")\b", re.IGNORECASE)
+MAIN_ARG = {s["name"]: s["input_schema"]["required"][0] for s in TOOL_SCHEMAS}
+
+TextCall = tuple[str, dict[str, Any] | None]
 
 
-def text_tool_call(content: str) -> tuple[str, dict[str, Any] | None] | None:
-    """Detect a reply that is a tool call written as JSON text instead of a real call.
-
-    Returns (name, args), (name, None) if the JSON is malformed, or None if the reply
-    is not a text tool call.
-    """
-    s = content.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+def _start_json_call(s: str) -> TextCall | None:
+    """v2 behavior: only a reply that *starts* with a JSON tool call."""
+    s = s.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     if not s.startswith("{"):
         return None
     try:
         obj = json.loads(s[: s.rfind("}") + 1])
         if isinstance(obj, dict) and obj.get("name") in TOOLS:
-            raw = obj.get("parameters", obj.get("arguments", {}))
-            return obj["name"], parse_args(raw)
+            return obj["name"], parse_args(obj.get("parameters", obj.get("arguments", {})))
     except json.JSONDecodeError:
         pass
     m = TEXT_CALL_NAME_RE.search(s)
     return (m.group(1), None) if m and m.group(1) in TOOLS else None
+
+
+def _json_call_anywhere(s: str) -> TextCall | None:
+    """The LAST JSON tool call in the reply (models often 'correct' themselves at the end)."""
+    matches = [m for m in JSON_CALL_RE.finditer(s) if m.group(1) in TOOLS]
+    if not matches:
+        return None
+    m = matches[-1]
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(s, m.start())
+        raw = obj.get("parameters", obj.get("arguments", {}))
+        return m.group(1), parse_args(raw)
+    except (json.JSONDecodeError, AttributeError):
+        return m.group(1), None
+
+
+def _python_call_anywhere(s: str) -> TextCall | None:
+    """A python-style call such as run_python(code="print(1)") written in the reply."""
+    matches = list(PY_CALL_RE.finditer(s))
+    if not matches:
+        return None
+    m = matches[-1]
+    name, tail = m.group(1), s[m.start():]
+    for end in range(len(tail), 0, -1):  # longest prefix that parses as one call
+        if tail[end - 1] != ")":
+            continue
+        try:
+            node = ast.parse(tail[:end], mode="eval").body
+        except SyntaxError:
+            continue
+        if isinstance(node, ast.Call):
+            try:
+                args = {k.arg: ast.literal_eval(k.value) for k in node.keywords if k.arg}
+                if node.args and not args:
+                    args = {MAIN_ARG[name]: ast.literal_eval(node.args[0])}
+            except ValueError:
+                return name, None
+            return (name, {k: str(v) for k, v in args.items()}) if args else (name, None)
+    return name, None
+
+
+def text_tool_call(content: str, mode: str = "anywhere") -> TextCall | None:
+    """Detect a tool call written as text instead of a real call.
+
+    Returns (name, args), (name, None) if it is malformed, or None if there is none.
+    mode "start" = v2 behavior; "anywhere" = JSON or python-style call anywhere.
+    """
+    s = (content or "").strip()
+    if mode == "start":
+        return _start_json_call(s)
+    return _json_call_anywhere(s) or _python_call_anywhere(s)
+
+
+def unfinished_tool_intent(content: str) -> str | None:
+    """'... I will use the run_python tool.' with no call: returns the tool name."""
+    m = UNFINISHED_RE.search(content or "")
+    return m.group(2) if m else None
 
 
 def call_tool(name: str, args: dict[str, Any], validate: bool,
@@ -158,6 +226,7 @@ def run_agent(task: dict[str, Any], version: str = "v1",
     steps: list[dict[str, Any]] = []
     tokens, start = 0, time.time()
     final, status = "", "step_limit"
+    nudged = False
 
     for i in range(MAX_STEPS):
         resp = client.chat(model=AGENT_MODEL, messages=messages, tools=tools,
@@ -167,9 +236,19 @@ def run_agent(task: dict[str, Any], version: str = "v1",
         calls = msg.tool_calls or []
         content = (msg.content or "").strip()
         if not calls:
-            recovered = text_tool_call(content) if cfg["recover_text_calls"] else None
-            if recovered:  # v2: a tool call written as text gets run (or explained)
+            mode = cfg["recover_text_calls"]
+            recovered = text_tool_call(content, mode) if mode else None
+            if recovered:  # v2/v3: a tool call written as text gets run (or explained)
                 run_text_call(recovered, content, i, cfg, task, steps, messages)
+                continue
+            intent = unfinished_tool_intent(content) if cfg["nudge_unfinished"] else None
+            if intent and not nudged:  # v3: "I will use run_python." and then nothing
+                nudged = True
+                steps.append({"step": i, "type": "nudge", "tool": intent, "text": content})
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content":
+                                 f"You said you would use {intent} but did not call it. "
+                                 "Call the tool now, or give your final answer."})
                 continue
             final, status = content, "finished"
             steps.append({"step": i, "type": "final", "text": final,
