@@ -1,6 +1,6 @@
 """Label every run: rules first (free, exact), LLM judge for the rest.
 
-Usage: python classify.py v1        (reads results/runs_v1.jsonl)
+Usage: python classify.py v1 [--rejudge]   (reads results/runs_v1.jsonl)
        python classify.py v1_r2     (any runs_<name>.jsonl works)
 Writes results/labeled_<name>.jsonl.
 """
@@ -14,6 +14,7 @@ import ollama
 
 from checker import is_correct
 from config import JUDGE_MAX_TOKENS, JUDGE_MODEL, NUM_CTX, RESULTS_DIR, SEED, TASKS_FILE
+from agent import text_tool_call
 from llm import get_client
 
 JUDGE_LABELS = ["wrong_tool", "bad_args", "ignored_output", "reasoning_error", "other"]
@@ -78,7 +79,8 @@ def judge(task: dict[str, Any], run: dict[str, Any],
 
 
 def label_run(task: dict[str, Any], run: dict[str, Any],
-              client: ollama.Client | None = None) -> tuple[str, str]:
+              client: ollama.Client | None = None,
+              cached: tuple[str, str] | None = None) -> tuple[str, str]:
     tool_steps = [s for s in run["steps"] if s.get("type") == "tool"]
     if run["status"] == "api_error":
         return "other", "API error: " + run["steps"][0].get("text", "")[:200]
@@ -86,31 +88,54 @@ def label_run(task: dict[str, Any], run: dict[str, Any],
         return "step_limit", f"hit the step limit after {len(tool_steps)} tool calls"
     if is_correct(task, run["final_answer"]):
         return "success", ""
+    if text_tool_call(run["final_answer"]):
+        # The model tried to use a tool but wrote the call as text: a malformed call.
+        return "bad_args", "tool call written as JSON text instead of a real tool call"
     if task.get("expected_tool") and not tool_steps:
         return "no_tool", "answered without using any tool"
-    return judge(task, run, client)
+    return cached or judge(task, run, client)
 
 
-def classify(name: str) -> str:
+def previous_judge_labels(path: str) -> dict[str, tuple[str, str]]:
+    """Judge labels from an earlier pass, keyed by run_id (the judge is not fully
+    repeatable, so re-labeling reuses them unless --rejudge is given)."""
+    if not os.path.exists(path):
+        return {}
+    out = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            r = json.loads(line)
+            if r.get("label") in JUDGE_LABELS and not str(r.get("evidence", "")).startswith(
+                    ("judge error", "judge returned", "tool call written")):
+                out[r["run_id"]] = (r["label"], r["evidence"])
+    return out
+
+
+def classify(name: str, rejudge: bool = False) -> str:
     with open(TASKS_FILE, encoding="utf-8") as f:
         tasks = {t["id"]: t for t in json.load(f)}
     src = os.path.join(RESULTS_DIR, f"runs_{name}.jsonl")
     dst = os.path.join(RESULTS_DIR, f"labeled_{name}.jsonl")
-    with open(src, encoding="utf-8") as fin, open(dst, "w", encoding="utf-8") as fout:
+    cached = {} if rejudge else previous_judge_labels(dst)
+    rows = []
+    with open(src, encoding="utf-8") as fin:
         for line in fin:
             if not line.strip():
                 continue
             run = json.loads(line)
             t = tasks[run["task_id"]]
-            label, evidence = label_run(t, run)
+            label, evidence = label_run(t, run, cached=cached.get(run["run_id"]))
             run.update(label=label, evidence=evidence, category=t["category"],
                        question=t["question"], expected=t["expected"],
                        expected_tool=t.get("expected_tool"))
-            fout.write(json.dumps(run, ensure_ascii=False) + "\n")
+            rows.append(run)
             print(f"{run['task_id']:<6} {label:<16} {evidence[:90]}")
+    with open(dst, "w", encoding="utf-8") as fout:  # written last: dst is also the cache
+        for run in rows:
+            fout.write(json.dumps(run, ensure_ascii=False) + "\n")
     print("wrote", dst)
     return dst
 
 
 if __name__ == "__main__":
-    classify(sys.argv[1])
+    classify(sys.argv[1], rejudge="--rejudge" in sys.argv[2:])

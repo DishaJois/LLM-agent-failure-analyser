@@ -107,3 +107,52 @@ def test_judge_parse_errors():
     assert classify.parse_judge("not json")[0] == "other"
     assert classify.parse_judge('{"label": "made_up"}')[0] == "other"
     assert classify.parse_judge('```json\n{"label": "wrong_tool", "evidence": "x"}\n```') == ("wrong_tool", "x")
+
+
+# ---------------- v2 fixes, built from real v1 failures
+
+T019_TEXT = '{"name":"run_python","parameters":{"code":"print(" nevertheless".count("e"))"}}'
+VALID_TEXT = '{"name": "run_python", "parameters": {"code": "print(6*7)"}}'
+
+
+def test_text_tool_call_detection():
+    assert agent.text_tool_call(VALID_TEXT) == ("run_python", {"code": "print(6*7)"})
+    assert agent.text_tool_call(T019_TEXT) == ("run_python", None)  # malformed JSON
+    assert agent.text_tool_call("The answer is 4.") is None
+    assert agent.text_tool_call('{"name": "not_a_tool"}') is None
+
+
+def test_v2_runs_text_tool_call():
+    c = FakeClient([response(VALID_TEXT), response("FINAL ANSWER: 42")])
+    run = agent.run_agent(TASK, "v2", client=c)
+    tool = [s for s in run["steps"] if s["type"] == "tool"][0]
+    assert tool["from_text"] and tool["output"].strip() == "42" and not tool["error"]
+    assert run["final_answer"] == "FINAL ANSWER: 42"
+
+
+def test_v1_does_not_recover_text_tool_call():
+    run = agent.run_agent(TASK, "v1", client=FakeClient([response(VALID_TEXT)]))
+    assert run["final_answer"] == VALID_TEXT
+
+
+def test_v2_percent_and_power_validation():
+    q = "What is 17.5% of 2840?"
+    out, err = agent.call_tool("calculator", {"expression": "17.5 * 2840"}, True, q)
+    assert err and "17.5/100" in out
+    assert agent.call_tool("calculator", {"expression": "0.175 * 2840"}, True, q) == ("497.0", False)
+    assert agent.call_tool("calculator", {"expression": "17.5 / 100 * 2840"}, True, q) == ("497.0", False)
+    q2 = "What is the final amount on 50000 at 8% compound interest per year for 3 years?"
+    assert not agent.call_tool("calculator", {"expression": "50000 * 1.08 ** 3"}, True, q2)[1]
+    out, err = agent.call_tool("calculator", {"expression": "10000*(1+0.05/12)^24"}, True, "")
+    assert err and "**" in out
+
+
+def test_classifier_labels_text_tool_call_bad_args():
+    label, ev = classify.label_run(TASK, _run(T019_TEXT))
+    assert label == "bad_args" and "text" in ev
+
+
+def test_classifier_reuses_cached_judge_label():
+    label = classify.label_run(TASK, _run("426", tools=["calculator"]),
+                               client=FakeClient([]), cached=("bad_args", "cached"))
+    assert label == ("bad_args", "cached")
