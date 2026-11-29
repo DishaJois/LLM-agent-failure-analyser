@@ -1,16 +1,17 @@
-"""Tool-using agent loop on the Anthropic Messages API.
+"""Tool-using agent loop on the Gemini API (google-genai), with manual function calling.
 
 run_agent(task, version) runs one task and returns a run record (see README).
 """
 import re
 import time
 import uuid
-from functools import lru_cache
 from typing import Any
 
-import anthropic
+from google import genai
+from google.genai import types
 
-from config import AGENT_EFFORT, AGENT_MODEL, MAX_STEPS, MAX_TOKENS
+from config import AGENT_MODEL, MAX_STEPS, MAX_TOKENS
+from llm import finish_reason, get_client, response_text, to_declarations, total_tokens
 from tools import TOOL_SCHEMAS, TOOL_SCHEMAS_V2, TOOLS
 
 V1_SYSTEM = "You are a helpful assistant. Use tools when helpful."
@@ -31,11 +32,6 @@ VERSIONS: dict[str, dict[str, Any]] = {
     "v1": {"system": V1_SYSTEM, "schemas": TOOL_SCHEMAS, "validate_args": False},
     "v2": {"system": V2_SYSTEM, "schemas": TOOL_SCHEMAS_V2, "validate_args": True},
 }
-
-
-@lru_cache(maxsize=1)
-def get_client() -> anthropic.Anthropic:
-    return anthropic.Anthropic()
 
 
 def validate_args(name: str, args: dict[str, Any]) -> str | None:
@@ -69,48 +65,62 @@ def call_tool(name: str, args: dict[str, Any], validate: bool) -> tuple[str, boo
         return f"{type(e).__name__}: {e}", True
 
 
-def _text_of(content: list[Any]) -> str:
-    return "".join(b.text for b in content if b.type == "text").strip()
+def make_config(cfg: dict[str, Any]) -> types.GenerateContentConfig:
+    return types.GenerateContentConfig(
+        system_instruction=cfg["system"],
+        tools=[types.Tool(function_declarations=to_declarations(cfg["schemas"]))],
+        # We run the tools ourselves so every call can be logged and checked.
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        max_output_tokens=MAX_TOKENS,
+    )
+
+
+def tool_result_part(fc: types.FunctionCall, out: str, err: bool) -> types.Part:
+    payload = {"error": out} if err else {"output": out}
+    return types.Part(function_response=types.FunctionResponse(
+        id=fc.id, name=fc.name, response=payload))
 
 
 def run_agent(task: dict[str, Any], version: str = "v1",
-              client: anthropic.Anthropic | None = None) -> dict[str, Any]:
+              client: genai.Client | None = None) -> dict[str, Any]:
     cfg = VERSIONS[version]
     client = client or get_client()
-    messages: list[dict[str, Any]] = [{"role": "user", "content": task["question"]}]
+    gen_config = make_config(cfg)
+    contents: list[types.Content] = [
+        types.Content(role="user", parts=[types.Part.from_text(text=task["question"])])]
     steps: list[dict[str, Any]] = []
     tokens, start = 0, time.time()
-    final, status = "", "step_limit"
+    final, status, model_version = "", "step_limit", None
 
     for i in range(MAX_STEPS):
-        resp = client.messages.create(
-            model=AGENT_MODEL, max_tokens=MAX_TOKENS, system=cfg["system"],
-            tools=cfg["schemas"], messages=messages,
-            output_config={"effort": AGENT_EFFORT},
-        )
-        tokens += resp.usage.input_tokens + resp.usage.output_tokens
-        if resp.stop_reason != "tool_use":
-            final, status = _text_of(resp.content), "finished"
+        resp = client.models.generate_content(
+            model=AGENT_MODEL, contents=contents, config=gen_config)
+        tokens += total_tokens(resp)
+        model_version = resp.model_version or model_version
+        calls = resp.function_calls or []
+        if not calls:
+            final, status = response_text(resp), "finished"
             steps.append({"step": i, "type": "final", "text": final,
-                          "stop_reason": resp.stop_reason})
+                          "stop_reason": finish_reason(resp)})
             break
 
-        # Keep the full content (thinking + text + tool_use) so the next turn is valid.
-        messages.append({"role": "assistant", "content": resp.content})
-        thought = _text_of(resp.content)
+        # Append the model turn unchanged: it carries thought signatures the
+        # next request needs.
+        contents.append(resp.candidates[0].content)
+        thought = response_text(resp)
         if thought:
             steps.append({"step": i, "type": "thought", "text": thought})
-        results = []
-        for b in resp.content:
-            if b.type != "tool_use":
-                continue
-            out, err = call_tool(b.name, dict(b.input), cfg["validate_args"])
-            steps.append({"step": i, "type": "tool", "tool": b.name, "args": b.input,
+        parts = []
+        for fc in calls:
+            args = dict(fc.args or {})
+            out, err = call_tool(fc.name or "", args, cfg["validate_args"])
+            steps.append({"step": i, "type": "tool", "tool": fc.name, "args": args,
                           "output": out[:1500], "error": err})
-            results.append({"type": "tool_result", "tool_use_id": b.id,
-                            "content": out, "is_error": err})
-        messages.append({"role": "user", "content": results})
+            parts.append(tool_result_part(fc, out, err))
+        # All results of one turn go back together in a single user turn.
+        contents.append(types.Content(role="user", parts=parts))
 
     return {"run_id": str(uuid.uuid4()), "task_id": task["id"], "version": version,
             "status": status, "final_answer": final, "steps": steps, "tokens": tokens,
-            "latency_s": round(time.time() - start, 2), "model": AGENT_MODEL}
+            "latency_s": round(time.time() - start, 2), "model": AGENT_MODEL,
+            "model_version": model_version}

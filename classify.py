@@ -10,10 +10,12 @@ import re
 import sys
 from typing import Any
 
-import anthropic
+from google import genai
+from google.genai import errors, types
 
 from checker import is_correct
-from config import JUDGE_EFFORT, JUDGE_MAX_TOKENS, JUDGE_MODEL, RESULTS_DIR, TASKS_FILE
+from config import JUDGE_MAX_TOKENS, JUDGE_MODEL, RESULTS_DIR, TASKS_FILE
+from llm import finish_reason, get_client, response_text
 
 JUDGE_LABELS = ["wrong_tool", "bad_args", "ignored_output", "reasoning_error", "other"]
 ALL_LABELS = ["success", "step_limit", "no_tool"] + JUDGE_LABELS
@@ -28,14 +30,12 @@ Pick exactly one label for the root cause:
 - other: none of the above (e.g. refused, empty answer, the expected answer itself looks wrong)
 Reply with JSON only, no markdown: {"label": "<one label>", "evidence": "<one sentence citing the trace>"}"""
 
-_client: anthropic.Anthropic | None = None
-
-
-def get_client() -> anthropic.Anthropic:
-    global _client
-    if _client is None:
-        _client = anthropic.Anthropic()
-    return _client
+JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {"label": {"type": "string", "enum": JUDGE_LABELS},
+                   "evidence": {"type": "string"}},
+    "required": ["label", "evidence"],
+}
 
 
 def parse_judge(text: str) -> tuple[str, str]:
@@ -53,7 +53,7 @@ def parse_judge(text: str) -> tuple[str, str]:
 
 
 def judge(task: dict[str, Any], run: dict[str, Any],
-          client: anthropic.Anthropic | None = None) -> tuple[str, str]:
+          client: genai.Client | None = None) -> tuple[str, str]:
     msg = "\n".join([
         "Task: " + task["question"],
         "Expected answer: " + str(task["expected"]),
@@ -62,20 +62,22 @@ def judge(task: dict[str, Any], run: dict[str, Any],
         "Trace: " + json.dumps(run["steps"], ensure_ascii=False, default=str)[:8000],
     ])
     try:
-        r = (client or get_client()).messages.create(
-            model=JUDGE_MODEL, max_tokens=JUDGE_MAX_TOKENS, system=JUDGE_PROMPT,
-            messages=[{"role": "user", "content": msg}],
-            output_config={"effort": JUDGE_EFFORT},
+        r = (client or get_client()).models.generate_content(
+            model=JUDGE_MODEL, contents=msg,
+            config=types.GenerateContentConfig(
+                system_instruction=JUDGE_PROMPT, max_output_tokens=JUDGE_MAX_TOKENS,
+                response_mime_type="application/json", response_json_schema=JUDGE_SCHEMA),
         )
-    except anthropic.APIError as e:
-        return "other", f"judge API error: {type(e).__name__}"
-    if r.stop_reason == "refusal":
-        return "other", "judge refused"
-    return parse_judge("".join(b.text for b in r.content if b.type == "text"))
+    except errors.APIError as e:
+        return "other", f"judge API error: {e.code} {e.status}"
+    text = response_text(r)
+    if not text:
+        return "other", f"judge returned no text ({finish_reason(r)})"
+    return parse_judge(text)
 
 
 def label_run(task: dict[str, Any], run: dict[str, Any],
-              client: anthropic.Anthropic | None = None) -> tuple[str, str]:
+              client: genai.Client | None = None) -> tuple[str, str]:
     tool_steps = [s for s in run["steps"] if s.get("type") == "tool"]
     if run["status"] == "api_error":
         return "other", "API error: " + run["steps"][0].get("text", "")[:200]

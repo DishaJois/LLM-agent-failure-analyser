@@ -10,10 +10,11 @@ import random
 import time
 from typing import Any, Callable
 
-import anthropic
+from google.genai import errors
 
 from agent import VERSIONS, run_agent
 from config import RESULTS_DIR, TASKS_FILE
+from llm import is_retryable
 
 
 def load_tasks(path: str = TASKS_FILE) -> list[dict[str, Any]]:
@@ -23,13 +24,12 @@ def load_tasks(path: str = TASKS_FILE) -> list[dict[str, Any]]:
 
 def with_backoff(fn: Callable[[], dict[str, Any]], retries: int = 5,
                  base_s: float = 2.0) -> dict[str, Any]:
-    """Retry on rate limits / overload. The SDK already retries twice; this adds more."""
+    """Retry on rate limits (429) and server errors (5xx); other errors raise at once."""
     for attempt in range(retries + 1):
         try:
             return fn()
-        except (anthropic.RateLimitError, anthropic.InternalServerError,
-                anthropic.APIConnectionError) as e:
-            if attempt == retries:
+        except errors.APIError as e:
+            if attempt == retries or not is_retryable(e):
                 raise
             wait = base_s * 2 ** attempt + random.uniform(0, 1)
             print(f"  {type(e).__name__}, retrying in {wait:.1f}s")
@@ -51,7 +51,9 @@ def run_all(version: str, tasks: list[dict[str, Any]], out_path: str) -> None:
         for n, t in enumerate(tasks, 1):
             try:
                 run = with_backoff(lambda: run_agent(t, version))
-            except anthropic.APIError as e:
+            except errors.APIError as e:
+                if e.code in (401, 403):  # bad key: every task would fail the same way
+                    raise SystemExit(f"API key rejected ({e.code} {e.status}): {e.message}")
                 run = error_record(t, version, e)
             f.write(json.dumps(run, ensure_ascii=False, default=str) + "\n")
             f.flush()

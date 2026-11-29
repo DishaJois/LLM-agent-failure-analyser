@@ -1,5 +1,5 @@
 # Project: agent-failure-analyzer
-Goal: a tool-using agent (Anthropic API) plus a pipeline that logs runs,
+Goal: a tool-using agent (Gemini API via google-genai) plus a pipeline that logs runs,
 classifies failures, and shows them in a Streamlit dashboard.
 
 ## Rules

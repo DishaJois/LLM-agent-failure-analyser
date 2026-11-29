@@ -3,21 +3,19 @@ import os
 
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv()  # GEMINI_API_KEY comes from .env; the google-genai client reads it
 
 # A small model as the agent is deliberate: it fails more often, which gives
 # more failures to analyze. The judge is a stronger model than the agent.
-AGENT_MODEL: str = os.getenv("AGENT_MODEL", "claude-haiku-5-5")
-JUDGE_MODEL: str = os.getenv("JUDGE_MODEL", "claude-sonnet-5-5")
-
-# Effort controls thinking depth / token spend ("low", "medium", "high", ...).
-AGENT_EFFORT: str = os.getenv("AGENT_EFFORT", "medium")
-JUDGE_EFFORT: str = os.getenv("JUDGE_EFFORT", "low")
+# "-latest" aliases move over time: each run record stores the exact model
+# version Google served (model_version), and you can pin a fixed name here.
+AGENT_MODEL: str = os.getenv("AGENT_MODEL", "gemini-flash-lite-latest")
+JUDGE_MODEL: str = os.getenv("JUDGE_MODEL", "gemini-pro-latest")
 
 MAX_STEPS: int = int(os.getenv("MAX_STEPS", "8"))
-# Thinking tokens count toward max_tokens, so keep headroom above the guide's 1024.
+# Thinking tokens can count toward the output limit, so keep headroom.
 MAX_TOKENS: int = int(os.getenv("MAX_TOKENS", "4096"))
-JUDGE_MAX_TOKENS: int = int(os.getenv("JUDGE_MAX_TOKENS", "2048"))
+JUDGE_MAX_TOKENS: int = int(os.getenv("JUDGE_MAX_TOKENS", "4096"))
 
 RESULTS_DIR: str = "results"
 SEARCH_CACHE: str = os.path.join(RESULTS_DIR, "cache_search.json")

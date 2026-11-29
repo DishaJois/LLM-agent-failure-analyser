@@ -11,7 +11,7 @@ fixed in a v2 agent and the improvement is measured on the same frozen task set.
 ```
 tasks.json (60 tasks, answers computed by scripts/build_tasks.py)
    |
-runner.py  -->  agent.py (Claude + 3 tools, VERSIONS v1 / v2)  -->  results/runs_<v>.jsonl
+runner.py  -->  agent.py (Gemini + 3 tools, VERSIONS v1 / v2)  -->  results/runs_<v>.jsonl
                                                                         |
                                                   classify.py (rules first, then LLM judge)
                                                                         |
@@ -26,7 +26,8 @@ runner.py  -->  agent.py (Claude + 3 tools, VERSIONS v1 / v2)  -->  results/runs
 | --- | --- |
 | `config.py` | Models, effort, step/token limits (the only place model names live) |
 | `tools.py` | `calculator` (AST evaluator, no `eval`), `web_search` (ddgs, cached), `run_python` (subprocess, 10 s timeout, temp dir); v1 and v2 tool schemas |
-| `agent.py` | Manual Messages-API tool loop, step logging, tool errors returned as `is_error` results; `VERSIONS` dict |
+| `llm.py` | Small google-genai helpers: client, tool-schema conversion, text/token extraction, retryable errors |
+| `agent.py` | Manual Gemini function-calling loop (automatic calling disabled so every step is logged), tool errors returned to the model as `{"error": ...}` responses; `VERSIONS` dict |
 | `checker.py` | Numeric (tolerance 0.01 or relative 1e-9; exact for big integers) and contains matching |
 | `runner.py` | Runs all tasks, retry with backoff, `--limit`, `--ids`, `--repeat` |
 | `classify.py` | Rules (`step_limit`, `success`, `no_tool`) then judge for the rest |
@@ -40,7 +41,7 @@ runner.py  -->  agent.py (Claude + 3 tools, VERSIONS v1 / v2)  -->  results/runs
 python -m venv .venv
 .venv\Scripts\activate            # Windows  (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env            # then put your ANTHROPIC_API_KEY in .env
+copy .env.example .env            # then put your GEMINI_API_KEY in .env
 pytest                            # offline: no API calls
 
 python runner.py v1 --limit 5     # cheap smoke test
@@ -49,9 +50,11 @@ python classify.py v1
 streamlit run dashboard.py
 ```
 
-Set a monthly spend limit in the Anthropic Console before running. Defaults:
-agent `claude-haiku-5-5` (a small model fails more, which gives more to analyze), judge
-`claude-sonnet-5-5`. Override with `AGENT_MODEL` / `JUDGE_MODEL` in `.env`.
+Get a key at Google AI Studio (aistudio.google.com/apikey) and set a budget or check the
+free-tier rate limits before running. Defaults: agent `gemini-flash-lite-latest` (a small
+model fails more, which gives more to analyze), judge `gemini-pro-latest`. The `-latest`
+aliases move over time, so every run records the exact `model_version` served; pin fixed
+names with `AGENT_MODEL` / `JUDGE_MODEL` in `.env` before your final v1/v2 runs.
 
 ## Failure taxonomy
 

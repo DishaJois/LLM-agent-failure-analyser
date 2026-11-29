@@ -1,27 +1,37 @@
-"""A scripted stand-in for anthropic.Anthropic so loop logic is tested offline."""
-from types import SimpleNamespace as NS
+"""A scripted stand-in for genai.Client so loop logic is tested offline.
+
+Responses are real google.genai types, so .function_calls etc. behave as in production.
+"""
 from typing import Any
 
-
-def text(t: str) -> NS:
-    return NS(type="text", text=t)
+from google.genai import types
 
 
-def tool_use(name: str, args: dict[str, Any], id_: str = "tu_1") -> NS:
-    return NS(type="tool_use", name=name, input=args, id=id_)
+def text(t: str) -> types.Part:
+    return types.Part(text=t)
 
 
-def response(content: list[NS], stop_reason: str = "end_turn") -> NS:
-    return NS(content=content, stop_reason=stop_reason,
-              usage=NS(input_tokens=10, output_tokens=5))
+def tool_use(name: str, args: dict[str, Any], id_: str = "call_1") -> types.Part:
+    return types.Part(function_call=types.FunctionCall(name=name, args=args, id=id_))
+
+
+def response(parts: list[types.Part], finish: str = "STOP") -> types.GenerateContentResponse:
+    return types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(role="model", parts=parts),
+                                    finish_reason=finish)],
+        usage_metadata=types.GenerateContentResponseUsageMetadata(total_token_count=15),
+        model_version="fake-model-001",
+    )
 
 
 class FakeClient:
-    def __init__(self, responses: list[NS]):
+    def __init__(self, responses: list[types.GenerateContentResponse]):
         self._responses = list(responses)
         self.calls: list[dict[str, Any]] = []
-        self.messages = self
+        self.models = self
 
-    def create(self, **kwargs: Any) -> NS:
-        self.calls.append(kwargs)
+    def generate_content(self, **kwargs: Any) -> types.GenerateContentResponse:
+        # copy contents: the agent keeps appending to the same list
+        self.calls.append({**kwargs, "contents": list(kwargs.get("contents") or [])}
+                          if isinstance(kwargs.get("contents"), list) else kwargs)
         return self._responses.pop(0)
