@@ -9,6 +9,7 @@ The sheet and the trace file do NOT show the judge label, so you label blind; th
 labels live in results/judge_check_key.csv and are joined only at scoring time.
 """
 import argparse
+import glob
 import json
 import os
 
@@ -110,9 +111,23 @@ def reference_labels(annotator: str) -> pd.DataFrame:
     return pd.DataFrame({"run_id": df.run_id, "case": df.case, "ref_label": ref})
 
 
-def score(annotator: str = "human") -> None:
-    df = reference_labels(annotator).merge(pd.read_csv(KEY)[["run_id", "judge_label"]],
-                                           on="run_id")
+def current_judge_labels() -> pd.DataFrame:
+    """The judge's labels as they are NOW in results/labeled_*.jsonl (after any re-judge).
+    judge_check_key.csv keeps the labels from export time (judge j1)."""
+    rows = []
+    for path in glob.glob(os.path.join(RESULTS_DIR, "labeled_*.jsonl")):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                r = json.loads(line)
+                rows.append({"run_id": r["run_id"], "judge_label": r["label"],
+                             "judge_version": r.get("judge_version", "j1")})
+    return pd.DataFrame(rows).drop_duplicates("run_id")
+
+
+def score(annotator: str = "human", snapshot: bool = False) -> None:
+    judge = (pd.read_csv(KEY)[["run_id", "judge_label"]].assign(judge_version="j1 (key)")
+             if snapshot else current_judge_labels())
+    df = reference_labels(annotator).merge(judge, on="run_id")
     df = df[df.ref_label != ""]
     bad = sorted(set(df.ref_label) - set(JUDGE_LABELS))
     if bad:
@@ -120,7 +135,8 @@ def score(annotator: str = "human") -> None:
     if df.empty:
         print(f"No {annotator} labels filled in yet.")
         return
-    print(f"Reference annotator: {annotator}   n = {len(df)}")
+    versions = ", ".join(sorted(df.judge_version.astype(str).unique()))
+    print(f"Reference annotator: {annotator}   judge prompt: {versions}   n = {len(df)}")
     print("Agreement:", round((df.ref_label == df.judge_label).mean(), 3))
     print("Cohen kappa:", round(cohen_kappa_score(df.ref_label, df.judge_label), 3))
     print(pd.crosstab(df.ref_label, df.judge_label, rownames=[annotator], colnames=["judge"]))
@@ -140,5 +156,10 @@ if __name__ == "__main__":
     s = sub.add_parser("score")
     s.add_argument("--annotator", choices=["human", "claude"], default="human",
                    help="whose labels to compare the judge against")
+    s.add_argument("--snapshot", action="store_true",
+                   help="use the judge labels saved at export time instead of the current ones")
     a = p.parse_args()
-    export(a.names, a.n, force=a.force) if a.cmd == "export" else score(a.annotator)
+    if a.cmd == "export":
+        export(a.names, a.n, force=a.force)
+    else:
+        score(a.annotator, a.snapshot)

@@ -17,7 +17,9 @@ JUDGE_MODEL: str = os.getenv("JUDGE_MODEL", "llama3.2:3b")
 
 MAX_STEPS: int = int(os.getenv("MAX_STEPS", "8"))
 MAX_TOKENS: int = int(os.getenv("MAX_TOKENS", "1024"))       # num_predict per call
-JUDGE_MAX_TOKENS: int = int(os.getenv("JUDGE_MAX_TOKENS", "300"))
+JUDGE_MAX_TOKENS: int = int(os.getenv("JUDGE_MAX_TOKENS", "400"))
+# j1 = original judge prompt, j2 = checklist + one example per label (see classify.py)
+JUDGE_PROMPT_VERSION: str = os.getenv("JUDGE_PROMPT_VERSION", "j2")
 NUM_CTX: int = int(os.getenv("NUM_CTX", "8192"))             # context window per call
 # temperature 0 + fixed seed makes local runs much more repeatable
 TEMPERATURE: float = float(os.getenv("TEMPERATURE", "0"))

@@ -204,3 +204,28 @@ def test_validator_assignment_check_ignores_comparisons():
     assert agent.validate_args("calculator", {"expression": "x = 2 + 2"}) is not None
     for ok in ("i % 3 == 0", "2 <= 3", "2 >= 3", "2 != 3"):
         assert agent.validate_args("calculator", {"expression": ok}) is None
+
+
+# ---------------- judge j2
+
+def test_parse_judge_keeps_first_mistake():
+    out = classify.parse_judge('{"first_mistake": "percent not converted", '
+                               '"label": "bad_args", "evidence": "used 17.5"}')
+    assert out == ("bad_args", "percent not converted: used 17.5")
+
+
+def test_trace_text_is_readable():
+    t = classify.trace_text([{"step": 0, "type": "tool", "tool": "calculator",
+                              "args": {"expression": "1/0"}, "output": "ZeroDivisionError",
+                              "error": True},
+                             {"step": 1, "type": "final", "text": "no idea"}])
+    assert "called calculator" in t and "[ERROR]" in t and "(final): no idea" in t
+
+
+def test_judge_cache_only_reuses_same_prompt_version(tmp_path, monkeypatch):
+    p = tmp_path / "labeled.jsonl"
+    p.write_text('{"run_id": "a", "label": "bad_args", "evidence": "x"}\n'
+                 '{"run_id": "b", "label": "bad_args", "evidence": "y", "judge_version": "j2"}\n',
+                 encoding="utf-8")
+    monkeypatch.setattr(classify, "JUDGE_PROMPT_VERSION", "j2")
+    assert set(classify.previous_judge_labels(str(p))) == {"b"}  # "a" predates versioning = j1

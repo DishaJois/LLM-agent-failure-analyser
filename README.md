@@ -118,9 +118,9 @@ same 60 tasks and same search cache. From `python summarize.py v1 v2 v3`:
 | Metric | v1 (baseline) | v2 (long prompt + guards) | v3 (v1 prompt + guards) |
 | --- | --- | --- | --- |
 | Success rate | 76.7% (46/60) | 73.3% (44/60) | **80.0% (48/60)** |
-| bad_args failures | 3 | 8 | 2 |
-| wrong_tool failures | 3 | 3 | 5 |
-| reasoning_error failures | 8 | 5 | 5 |
+| bad_args failures | 7 | 10 | 4 |
+| wrong_tool failures | 3 | 2 | 5 |
+| reasoning_error failures | 4 | 4 | 3 |
 | no_tool failures | 0 | 0 | 0 |
 | step_limit failures | 0 | 0 | 0 |
 | Tool calls that raised an error | 14 / 57 | 9 / 60 | 17 / 60 (incl. guard rejections) |
@@ -135,8 +135,10 @@ same 60 tasks and same search cache. From `python summarize.py v1 v2 v3`:
 | multi_step (10) | 4 | 4 | 5 |
 | no_tool_needed (10) | 10 | 9 | 10 |
 
-Failure labels come from a 3B judge that has **not been validated yet** (see below). The
-success rates do not depend on the judge. Tool calls written as text are labeled
+Failure labels come from the 3B judge with prompt **j2**, which agrees with reference
+labels on only 51.9% of cases (see Judge validation), so treat the label counts as rough.
+The success rates do not depend on the judge. (With the original j1 prompt the counts were
+bad_args 3 / 8 / 2, wrong_tool 3 / 3 / 5, reasoning_error 8 / 5 / 5.) Tool calls written as text are labeled
 `bad_args` by a rule, for every version.
 
 ### Findings
@@ -144,7 +146,7 @@ success rates do not depend on the judge. Tool calls written as text are labeled
 1. **v2 did not help.** It fixed 7 tasks and broke 9 (exact McNemar p = 0.80). Its
    targeted fixes worked (both percent errors, the `^` error, the averaged-year guess),
    but its prompt is about 3x longer, and the 3B model then often lost the tool-call
-   format. Its top failure is `bad_args` (8): JSON calls written after prose,
+   format. Its top failure is `bad_args` (10 with judge j2): JSON calls written after prose,
    `run_python(code=...)` as text, and an invented `round` argument.
 2. **v3 isolates the guards, and they help without hurting.** v3 keeps v1's prompt and
    tool descriptions and adds only guards that act on errors: argument validation, text
@@ -233,10 +235,34 @@ Well below the ~70% bar, so the judge's failure labels should not be trusted yet
 - **When it says `reasoning_error`, it is usually right** (8 of 9 agree), but it says it
   far too often (17 of 27).
 
+### Judge j2: checklist prompt + one example per label
+
+`JUDGE_PROMPT_J2` in `classify.py` asks the judge to go through ordered yes/no questions and
+stop at the first yes, gives one made-up worked example per label (none are tasks from
+`tasks.json`), shows the trace as readable lines instead of raw JSON, and makes the judge
+write the first mistake before it picks a label. j1 labels are kept in `results/judge_j1/`.
+
+| Judge prompt | Agreement | Cohen's kappa | Label mix on the 27 cases |
+| --- | --- | --- | --- |
+| j1 (original) | 44.4% | 0.215 | 17 reasoning_error, 8 wrong_tool, 2 bad_args |
+| j2 (checklist + examples) | **51.9%** | **0.310** | 10 reasoning_error, 9 bad_args, 8 wrong_tool |
+| Reference (Claude) | – | – | 10 bad_args, 9 reasoning_error, 5 wrong_tool, 2 other, 1 ignored_output |
+
+- **The gain is small and not significant.** j2 got 6 cases newly right and 4 previously
+  right cases wrong (McNemar p = 0.75). It changed 11 of 27 labels.
+- **It now finds `bad_args`** (5 of 10, up from 2) and `wrong_tool` (4 of 5, up from 2),
+  but overcorrects: 4 `reasoning_error` cases became `bad_args`. Two of those are the
+  wrong-conversion-direction case its own worked example labels `reasoning_error`.
+- **It still never says `other` or `ignored_output`.**
+- **Caveat:** the j2 checklist encodes the same rules used for the reference labels, so
+  this is a favorable test. Fresh human labels are the real check.
+
+Conclusion: prompting alone does not get a 3B judge near 70%. The next lever, as the
+guide says, is a judge stronger than the agent (for example `JUDGE_MODEL=qwen2.5:7b`).
+
 Human labels are still to do: fill `human_label` in `results/judge_check.csv` and run
-`python judge_check.py score`. Next fix per the guide: add one worked example per label
-to `JUDGE_PROMPT` (especially `bad_args` vs `reasoning_error`) or use a stronger judge,
-then re-score.
+`python judge_check.py score`. Re-score after any judge change with
+`python judge_check.py score --annotator claude` (it reads the current labels).
 
 ## Limitations
 
