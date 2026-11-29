@@ -215,7 +215,7 @@ python judge_check.py score --annotator claude
 | Agreement | **44.4%** |
 | Cohen's kappa | **0.215** |
 
-| Claude \ judge | bad_args | reasoning_error | wrong_tool |
+| Claude (rows) vs judge (columns) | bad_args | reasoning_error | wrong_tool |
 | --- | --- | --- | --- |
 | bad_args (10) | 2 | 6 | 2 |
 | reasoning_error (9) | 0 | 8 | 1 |
