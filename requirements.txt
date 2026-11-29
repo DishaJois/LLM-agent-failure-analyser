@@ -1,0 +1,7 @@
+anthropic
+ddgs
+streamlit
+pandas
+scikit-learn
+python-dotenv
+pytest

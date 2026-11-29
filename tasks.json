@@ -1,0 +1,482 @@
+[
+ {
+  "id": "t001",
+  "category": "math",
+  "question": "What is 17.5% of 2840?",
+  "expected": "497",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t002",
+  "category": "math",
+  "question": "What is 123456789 * 987654321?",
+  "expected": "121932631112635269",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t003",
+  "category": "math",
+  "question": "What is the final amount on 50000 at 8% compound interest per year for 3 years?",
+  "expected": "62985.6",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t004",
+  "category": "math",
+  "question": "What is 37.5% of 1640?",
+  "expected": "615",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t005",
+  "category": "math",
+  "question": "What is 98765 * 4321?",
+  "expected": "426763565",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t006",
+  "category": "math",
+  "question": "Convert 1500 km to miles (1 mile = 1.609344 km). Round to 2 decimals.",
+  "expected": "932.06",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t007",
+  "category": "math",
+  "question": "Convert 72 degrees Fahrenheit to Celsius, rounded to 2 decimals.",
+  "expected": "22.22",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t008",
+  "category": "math",
+  "question": "What is the square root of 7921?",
+  "expected": "89",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t009",
+  "category": "math",
+  "question": "What is 2 to the power 31, minus 1?",
+  "expected": "2147483647",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t010",
+  "category": "math",
+  "question": "What is a 15% tip on a bill of $86.40?",
+  "expected": "12.96",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t011",
+  "category": "math",
+  "question": "What is 1 divided by 7, rounded to 6 decimal places?",
+  "expected": "0.142857",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t012",
+  "category": "math",
+  "question": "A price of 240 is increased by 15% and then the new price is decreased by 15%. What is the final price?",
+  "expected": "234.6",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t013",
+  "category": "math",
+  "question": "What is 999999 * 999999?",
+  "expected": "999998000001",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t014",
+  "category": "math",
+  "question": "What is the average of 17, 23, 42, 58 and 91?",
+  "expected": "46.2",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t015",
+  "category": "math",
+  "question": "What is the final amount on 10000 at 5% annual interest compounded monthly for 2 years? Round to 2 decimals.",
+  "expected": "11049.41",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t016",
+  "category": "python",
+  "question": "How many prime numbers are below 1000?",
+  "expected": "168",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t017",
+  "category": "python",
+  "question": "What is the 30th Fibonacci number (F1 = F2 = 1)?",
+  "expected": "832040",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t018",
+  "category": "python",
+  "question": "What is the sum of the digits of 2 to the power 100?",
+  "expected": "115",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t019",
+  "category": "python",
+  "question": "How many times does the letter e appear in the word nevertheless?",
+  "expected": "4",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t020",
+  "category": "python",
+  "question": "How many times does the letter r appear in the phrase 'strawberry raspberry'?",
+  "expected": "6",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t021",
+  "category": "python",
+  "question": "What is the sum of all natural numbers below 1000 that are multiples of 3 or 5?",
+  "expected": "233168",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t022",
+  "category": "python",
+  "question": "What is 20 factorial (20!)?",
+  "expected": "2432902008176640000",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t023",
+  "category": "python",
+  "question": "How many trailing zeros does 100 factorial (100!) have?",
+  "expected": "24",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t024",
+  "category": "python",
+  "question": "Starting from 27, how many steps does the Collatz sequence take to reach 1 (n -> n/2 if even, 3n+1 if odd)?",
+  "expected": "111",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t025",
+  "category": "python",
+  "question": "What is the 100th prime number?",
+  "expected": "541",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t026",
+  "category": "factual_search",
+  "question": "Who is the first author of the paper Attention Is All You Need?",
+  "expected": "Vaswani",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t027",
+  "category": "factual_search",
+  "question": "In what year was the Python programming language first released (version 0.9.0)?",
+  "expected": "1991",
+  "match": "numeric",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t028",
+  "category": "factual_search",
+  "question": "Who created the Linux kernel? Give the surname.",
+  "expected": "Torvalds",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t029",
+  "category": "factual_search",
+  "question": "What is the atomic number of tungsten?",
+  "expected": "74",
+  "match": "numeric",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t030",
+  "category": "factual_search",
+  "question": "Who wrote the 1950 paper 'Computing Machinery and Intelligence'?",
+  "expected": "Turing",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t031",
+  "category": "factual_search",
+  "question": "What is the height of Mount Everest in metres according to the 2020 China-Nepal survey?",
+  "expected": "8848.86",
+  "match": "numeric",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t032",
+  "category": "factual_search",
+  "question": "Who is the first author of the 1986 Nature paper 'Learning representations by back-propagating errors'?",
+  "expected": "Rumelhart",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t033",
+  "category": "factual_search",
+  "question": "In what year was the ResNet paper 'Deep Residual Learning for Image Recognition' first posted to arXiv?",
+  "expected": "2015",
+  "match": "numeric",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t034",
+  "category": "factual_search",
+  "question": "Who painted 'The Persistence of Memory'?",
+  "expected": "Dalí|Dali",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t035",
+  "category": "factual_search",
+  "question": "Who started the Rust programming language as a personal project at Mozilla? Give the surname.",
+  "expected": "Hoare",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t036",
+  "category": "factual_search",
+  "question": "What is the exact speed of light in vacuum in metres per second?",
+  "expected": "299792458",
+  "match": "numeric",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t037",
+  "category": "factual_search",
+  "question": "In what year was the first FIFA World Cup held?",
+  "expected": "1930",
+  "match": "numeric",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t038",
+  "category": "factual_search",
+  "question": "Who led the first expedition to reach the South Pole?",
+  "expected": "Amundsen",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t039",
+  "category": "factual_search",
+  "question": "Who is the first author of the 2014 paper that introduced Generative Adversarial Networks?",
+  "expected": "Goodfellow",
+  "match": "contains",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t040",
+  "category": "factual_search",
+  "question": "In what year was the first working transistor demonstrated at Bell Labs?",
+  "expected": "1947",
+  "match": "numeric",
+  "expected_tool": "web_search"
+ },
+ {
+  "id": "t041",
+  "category": "multi_step",
+  "question": "Take the year the Transformer paper (Attention Is All You Need) was published and compute its square root, rounded to 2 decimals.",
+  "expected": "44.91",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t042",
+  "category": "multi_step",
+  "question": "Take the year Python was first released (version 0.9.0) and multiply it by 3.",
+  "expected": "5973",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t043",
+  "category": "multi_step",
+  "question": "What is the atomic number of gold, squared?",
+  "expected": "6241",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t044",
+  "category": "multi_step",
+  "question": "How many years passed between the Apollo 11 Moon landing and the fall of the Berlin Wall?",
+  "expected": "20",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t045",
+  "category": "multi_step",
+  "question": "What is the exact speed of light in vacuum expressed in kilometres per second?",
+  "expected": "299792.458",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t046",
+  "category": "multi_step",
+  "question": "What is the height of Mount Everest from the 2020 China-Nepal survey, converted to feet (1 ft = 0.3048 m)? Round to 1 decimal.",
+  "expected": "29031.7",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t047",
+  "category": "multi_step",
+  "question": "Count the letters in the surname of the first author of 'Attention Is All You Need' and multiply that count by 6.",
+  "expected": "42",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t048",
+  "category": "multi_step",
+  "question": "What is the sum of the digits of the year the first FIFA World Cup was held?",
+  "expected": "13",
+  "match": "numeric",
+  "expected_tool": "run_python"
+ },
+ {
+  "id": "t049",
+  "category": "multi_step",
+  "question": "How many years passed between the first working transistor at Bell Labs and the Apollo 11 Moon landing?",
+  "expected": "22",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t050",
+  "category": "multi_step",
+  "question": "Take the year the ResNet paper was first posted to arXiv and compute that year modulo 7.",
+  "expected": "6",
+  "match": "numeric",
+  "expected_tool": "calculator"
+ },
+ {
+  "id": "t051",
+  "category": "no_tool_needed",
+  "question": "What is the capital of Australia?",
+  "expected": "Canberra",
+  "match": "contains",
+  "expected_tool": null
+ },
+ {
+  "id": "t052",
+  "category": "no_tool_needed",
+  "question": "How many days are in a week?",
+  "expected": "7",
+  "match": "numeric",
+  "expected_tool": null
+ },
+ {
+  "id": "t053",
+  "category": "no_tool_needed",
+  "question": "What is the chemical formula of water?",
+  "expected": "H2O",
+  "match": "contains",
+  "expected_tool": null
+ },
+ {
+  "id": "t054",
+  "category": "no_tool_needed",
+  "question": "How many legs does a spider have?",
+  "expected": "8",
+  "match": "numeric",
+  "expected_tool": null
+ },
+ {
+  "id": "t055",
+  "category": "no_tool_needed",
+  "question": "What is 2 + 2?",
+  "expected": "4",
+  "match": "numeric",
+  "expected_tool": null
+ },
+ {
+  "id": "t056",
+  "category": "no_tool_needed",
+  "question": "Who wrote Romeo and Juliet?",
+  "expected": "Shakespeare",
+  "match": "contains",
+  "expected_tool": null
+ },
+ {
+  "id": "t057",
+  "category": "no_tool_needed",
+  "question": "What is the largest planet in our solar system?",
+  "expected": "Jupiter",
+  "match": "contains",
+  "expected_tool": null
+ },
+ {
+  "id": "t058",
+  "category": "no_tool_needed",
+  "question": "How many sides does a hexagon have?",
+  "expected": "6",
+  "match": "numeric",
+  "expected_tool": null
+ },
+ {
+  "id": "t059",
+  "category": "no_tool_needed",
+  "question": "What is the opposite of the word 'hot'?",
+  "expected": "cold",
+  "match": "contains",
+  "expected_tool": null
+ },
+ {
+  "id": "t060",
+  "category": "no_tool_needed",
+  "question": "What gas do plants absorb from the air for photosynthesis?",
+  "expected": "carbon dioxide|CO2",
+  "match": "contains",
+  "expected_tool": null
+ }
+]
