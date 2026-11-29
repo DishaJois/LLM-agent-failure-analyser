@@ -93,12 +93,63 @@ increase-then-decrease percentage that tempts "240", 18-19 digit products, lette
 | step_limit | Agent is told its step budget and to give a best answer instead of retrying |
 | reasoning_error | Final check of the answer against the question; `FINAL ANSWER:` line |
 
-These were written from the guide's typical fixes **before** seeing v1 results. After the
-v1 run, re-check them against the actual top failure labels and adjust.
+After reading every v1 failure trace, v2 also got fixes aimed at what actually failed:
+
+| Observed in v1 | Fix in v2 |
+| --- | --- |
+| Tool call written as JSON text instead of a real call (t019, t047, t049) | Detect it, run it (or explain that the JSON is malformed), remind the model to call tools properly |
+| Percent not converted: `17.5 * 2840` for 17.5% (t001, t004) | Validator compares the expression with the percentages in the question |
+| `^` used for powers (t015) | Validator error: use `**` |
+| Facts guessed or estimated instead of searched (t048 averaged 1904 and 1950; t050 said 2016) | Prompt rule: always search specific facts, never estimate them |
 
 ## Results
 
-> Not run yet. Fill this from `python summarize.py v1 v2` — do not invent numbers.
+Single run per version, local `llama3.2:3b` (Q4_K_M) on CPU, temperature 0, seed 42,
+same 60 tasks and same search cache. From `python summarize.py v1 v2`:
+
+| Metric | v1 | v2 |
+| --- | --- | --- |
+| Success rate | **76.7%** (46/60) | **73.3%** (44/60) |
+| bad_args failures | 3 | 2 |
+| wrong_tool failures | 3 | 8 |
+| reasoning_error failures | 8 | 6 |
+| no_tool failures | 0 | 0 |
+| step_limit failures | 0 | 0 |
+| Tool calls that raised an error | 14 / 57 | 9 / 60 |
+| Avg tokens per task | 568 | 1580 |
+| Avg latency (s) | 25.8 | 31.8 |
+
+Success by category (v1 → v2): factual_search 15 → 15, no_tool_needed 10 → 9,
+math 11 → 11, python 6 → 5, multi_step 4 → 4.
+
+Failure labels come from a 3B judge that has **not been validated yet** (see below); the
+success rate does not depend on the judge.
+
+### Findings
+
+1. **v2 did not improve the success rate.** It fixed 7 tasks (t001, t004, t015, t018,
+   t020, t045, t048) and broke 9 (t007, t011, t014, t016, t021, t024, t041, t042, t052).
+   With 7 vs 9 discordant tasks the difference is not significant (exact McNemar p = 0.80).
+2. **The targeted fixes worked on their targets.** Both percent errors, the `^` error and
+   the averaged-year guess were fixed, and tool errors fell from 14 to 9.
+3. **The longer prompt likely caused the regressions.** v2 sends about 3x the tokens, and
+   most new failures are the 3B model losing the tool-call format rather than reasoning
+   badly: JSON tool calls written after prose (t014, t041, t042, t049), Python-style
+   `run_python(code=...)` text (t019, t052), announcing a tool call and then stopping
+   (t047, t050), an invented argument (`round` on the calculator, t011), and chat-template
+   text leaking into the answer (t007). The text-call recovery only catches replies that
+   *start* with `{`, so most of these slipped past it.
+4. **One rule backfired.** t021 summed the digits of the right answer, which matches the v2
+   prompt's mention of "digit sums" (likely, not proven).
+5. **The checker needed one fix.** v1 originally counted "Spiders have eight legs" as a
+   failure; number words up to twenty are now accepted (applies to both versions).
+
+Next step (not done yet): test the fixes separately, as the guide advises (change one
+thing at a time). The validator and text-call recovery only act on errors and look safe,
+so the prompt is the likely cause of the regressions.
+
+Repeat runs (`--repeat 3`) are not done yet. At temperature 0 with a fixed seed, repeats
+mostly measure stability rather than sampling spread.
 
 ```bash
 python runner.py v1 --repeat 3
@@ -106,15 +157,6 @@ python runner.py v2 --repeat 3
 for v in v1_r1 v1_r2 v1_r3 v2_r1 v2_r2 v2_r3; do python classify.py $v; done
 python summarize.py v1 v2
 ```
-
-| Metric | v1 | v2 |
-| --- | --- | --- |
-| Success rate | – | – |
-| no_tool failures | – | – |
-| bad_args failures | – | – |
-| step_limit failures | – | – |
-| Avg tokens per task | – | – |
-| Avg latency (s) | – | – |
 
 ## Judge validation
 
