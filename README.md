@@ -33,7 +33,7 @@ runner.py  -->  agent.py (Ollama model + 3 tools, VERSIONS v1 / v2)  -->  result
 | `classify.py` | Rules (`step_limit`, `success`, `no_tool`) then judge for the rest |
 | `judge_check.py` | Exports a blind labeling sheet, computes agreement and Cohen's kappa |
 | `summarize.py` | Prints the v1 vs v2 table from the labeled files |
-| `dashboard.py` | Metrics, failure chart, success by category, trace viewer, compare mode |
+| `dashboard.py` | Metrics, failure chart, success by category, trace viewer, compare mode, and a **Live demo** mode that runs a task now and streams each step (see [DEMO.md](DEMO.md)) |
 
 ## Quick start
 
@@ -49,6 +49,9 @@ python runner.py v1               # full run (60 tasks)
 python classify.py v1
 streamlit run dashboard.py
 ```
+
+For a presentation, follow [DEMO.md](DEMO.md): a 5-minute live demo script, a 2-minute video
+version, a backup plan and likely questions.
 
 Everything runs locally on [Ollama](https://ollama.com): free, no API key, nothing leaves
 your machine (except the agent's own web searches). Defaults: agent and judge are both

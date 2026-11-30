@@ -7,7 +7,7 @@ import json
 import re
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 import ollama
 
@@ -217,14 +217,28 @@ def run_text_call(recovered: tuple[str, dict[str, Any] | None], content: str, i:
                      "content": (("ERROR: " + out) if err else out) + note})
 
 
+class StepLog(list):
+    """The run's step list; also reports each step as it is logged (for the live demo)."""
+
+    def __init__(self, on_step: Callable[[dict[str, Any]], None] | None = None):
+        super().__init__()
+        self.on_step = on_step
+
+    def append(self, step: dict[str, Any]) -> None:
+        super().append(step)
+        if self.on_step:
+            self.on_step(step)
+
+
 def run_agent(task: dict[str, Any], version: str = "v1",
-              client: ollama.Client | None = None) -> dict[str, Any]:
+              client: ollama.Client | None = None,
+              on_step: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     cfg = VERSIONS[version]
     client = client or get_client()
     tools = to_ollama_tools(cfg["schemas"])
     messages: list[Any] = [{"role": "system", "content": cfg["system"]},
                            {"role": "user", "content": task["question"]}]
-    steps: list[dict[str, Any]] = []
+    steps: list[dict[str, Any]] = StepLog(on_step)
     tokens, start = 0, time.time()
     final, status = "", "step_limit"
     nudged = False

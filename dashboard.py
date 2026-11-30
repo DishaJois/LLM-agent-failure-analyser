@@ -1,5 +1,6 @@
 """Streamlit dashboard: streamlit run dashboard.py"""
 import glob
+import json
 import os
 
 import pandas as pd
@@ -39,12 +40,116 @@ def label_counts(df: pd.DataFrame) -> pd.Series:
     return fails.reindex([l for l in ALL_LABELS if l != "success"], fill_value=0)
 
 
+def render_step(box, s: dict) -> None:
+    """Show one logged agent step (used live while running, and again after reruns)."""
+    kind = s.get("type")
+    if kind == "tool":
+        status = "error" if s.get("error") else "ok"
+        box.markdown(f"**Step {s['step'] + 1}: `{s['tool']}`** ({status})")
+        box.code(json.dumps(s.get("args", {}), ensure_ascii=False), language="json")
+        out = str(s.get("output", ""))
+        box.code(out[:600] + ("..." if len(out) > 600 else ""), language=None)
+        if s.get("from_text"):
+            box.caption("Guard: the model wrote this tool call as text; the agent recovered it.")
+        elif out.startswith("Invalid arguments"):
+            box.caption("Guard: the argument validator rejected this call and told the model why.")
+    elif kind == "nudge":
+        box.warning(f"Guard: the model said it would use `{s.get('tool')}` but made no call. Nudged once.")
+    elif kind == "thought":
+        box.caption(f"Model: {s.get('text', '')[:400]}")
+    elif kind == "final":
+        box.markdown("**Final answer:**")
+        box.info(s.get("text") or "(empty)")
+
+
+def render_verdict(box, res: dict) -> None:
+    run = res["run"]
+    if res.get("correct") is True:
+        box.success(f"Correct (expected {res['expected']})")
+    elif res.get("correct") is False:
+        box.error(f"Wrong (expected {res['expected']}). Label: {res['label']}")
+        if res.get("evidence"):
+            box.caption(f"Why: {res['evidence']}")
+    box.caption(f"{len([s for s in run['steps'] if s.get('type') == 'tool'])} tool calls · "
+                f"{run['tokens']} tokens · {run['latency_s']} s · status {run['status']}")
+
+
+def live_page() -> None:
+    from agent import VERSIONS, run_agent
+    from checker import is_correct
+    from classify import label_run
+    from config import AGENT_MODEL
+    from llm import get_client
+    from runner import load_tasks
+
+    st.subheader("Live demo")
+    st.caption(f"Runs the agent now on the local model ({AGENT_MODEL}). Live runs are not saved to results/.")
+    if st.sidebar.button("Warm up the model"):
+        with st.spinner("Loading the model into memory (about 30-60 s the first time)..."):
+            get_client().chat(model=AGENT_MODEL, messages=[{"role": "user", "content": "hi"}],
+                              options={"num_predict": 1})
+        st.sidebar.success("Model loaded")
+
+    tasks = {t["id"]: t for t in load_tasks()}
+    source = st.radio("Question", ["Task from the dataset", "My own question"], horizontal=True)
+    if source == "Task from the dataset":
+        tid = st.selectbox("Task", list(tasks), index=list(tasks).index("t004"),
+                           format_func=lambda i: f"{i} · {tasks[i]['category']} · {tasks[i]['question']}")
+        task = tasks[tid]
+        st.markdown(f"**Expected answer:** `{task['expected']}` · expected tool: `{task['expected_tool']}`")
+    else:
+        q = st.text_input("Question", "What is 12.5% of 840?")
+        task = {"id": "live", "question": q, "expected": None, "match": "contains", "expected_tool": None}
+        st.caption("No expected answer, so the run is not scored. The Python tool runs code on this "
+                   "machine: only ask your own questions.")
+    versions = st.multiselect("Agent versions (run one after another)", list(VERSIONS), default=["v1", "v3"])
+    use_judge = st.checkbox("Ask the LLM judge to label wrong answers (adds 10-30 s)", value=True)
+
+    if st.button("Run", type="primary", disabled=not versions or not task["question"].strip()):
+        st.session_state["live"] = {"question": task["question"], "results": {}}
+        cols = st.columns(len(versions))
+        for col, v in zip(cols, versions):
+            col.markdown(f"### {v}")
+            stat = col.status(f"{v} is running...", expanded=False)
+            box = col.container(border=True)
+            try:
+                run = run_agent(task, v, on_step=lambda s, b=box: render_step(b, s))
+                stat.update(label=f"{v} finished", state="complete")
+            except Exception as e:  # noqa: BLE001 - show any model/server problem in the page
+                stat.update(label=f"{v} failed", state="error")
+                col.error(f"{type(e).__name__}: {e}. Is Ollama running (`ollama serve`)?")
+                continue
+            res = {"run": run, "expected": task.get("expected")}
+            if task.get("expected") is not None:
+                res["correct"] = is_correct(task, run["final_answer"])
+                if not res["correct"]:
+                    if use_judge:
+                        with col.spinner("Judge is labeling the failure..."):
+                            res["label"], res["evidence"] = label_run(task, run)
+                    else:
+                        res["label"], res["evidence"] = "not labeled", ""
+            render_verdict(col, res)
+            st.session_state["live"]["results"][v] = res
+    elif st.session_state.get("live", {}).get("question") == task["question"]:
+        res_all = st.session_state["live"]["results"]
+        cols = st.columns(max(len(res_all), 1))
+        for col, (v, res) in zip(cols, res_all.items()):
+            col.markdown(f"### {v}")
+            box = col.container(border=True)
+            for s in res["run"]["steps"]:
+                render_step(box, s)
+            render_verdict(col, res)
+
+
+mode = st.sidebar.radio("Mode", ["Single version", "Compare", "Live demo"])
+if mode == "Live demo":
+    live_page()
+    st.stop()
+
 files = sorted(glob.glob(os.path.join("results", "labeled_*.jsonl")))
 if not files:
     st.info("No labeled results yet. Run `python runner.py v1` then `python classify.py v1`.")
     st.stop()
-
-mode = st.sidebar.radio("Mode", ["Single version", "Compare"])
 
 if mode == "Single version":
     choice = st.sidebar.selectbox("Results file", files, format_func=name_of)

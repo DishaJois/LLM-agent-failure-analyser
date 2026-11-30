@@ -229,3 +229,17 @@ def test_judge_cache_only_reuses_same_prompt_version(tmp_path, monkeypatch):
                  encoding="utf-8")
     monkeypatch.setattr(classify, "JUDGE_PROMPT_VERSION", "j2")
     assert set(classify.previous_judge_labels(str(p))) == {"b"}  # "a" predates versioning = j1
+
+
+# ---------------- live demo streaming
+
+def test_on_step_reports_each_step_as_it_is_logged():
+    seen = []
+    c = FakeClient([response("", [call("calculator", {"expression": "17.5 * 1640"})]),
+                    response("The answer is 615.")])
+    run = agent.run_agent(TASK, "v3", client=c, on_step=seen.append)
+    assert [s["type"] for s in seen] == ["tool", "final"]
+    assert seen[0]["error"] and "Invalid arguments" in seen[0]["output"]  # validator fired live
+    assert seen == list(run["steps"])
+    import json
+    assert json.loads(json.dumps(run))["steps"] == seen  # still serializes as a plain list
